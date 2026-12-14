@@ -14,7 +14,7 @@ const CSP = [
   "img-src 'none'",
   "font-src 'none'",
   "connect-src 'none'",
-  "form-action 'self'",
+  "form-action 'self' https: http://localhost:* http://127.0.0.1:*",
   "base-uri 'none'",
   "frame-ancestors 'none'",
   "object-src 'none'",
