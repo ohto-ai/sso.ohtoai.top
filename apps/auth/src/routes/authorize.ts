@@ -4,6 +4,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   AUTH_CODE_TTL_SECONDS,
   LOGIN_ATTEMPT_LIMIT,
+  SESSION_TTL_SECONDS,
   SUPPORTED_SCOPES,
   getIssuer,
   parseScopes,
@@ -435,6 +436,9 @@ async function issueCode(
     email: session.record.email,
     name: session.record.name,
     authTime: session.record.authTime,
+    sessionExpiresAt:
+      session.record.expiresAt ??
+      session.record.authTime + SESSION_TTL_SECONDS,
     nonce: request.nonce,
     codeChallenge: request.codeChallenge,
     codeChallengeMethod: request.codeChallengeMethod,

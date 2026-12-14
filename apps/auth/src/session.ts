@@ -32,7 +32,13 @@ export async function loadSession(
   if (!token || token.length > 200) return null;
   const record = await getSession(c.env, token);
   if (!record) return null;
-  return { token, record };
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAt = record.expiresAt ?? record.authTime + SESSION_TTL_SECONDS;
+  if (expiresAt <= now) {
+    await deleteSession(c.env, token);
+    return null;
+  }
+  return { token, record: { ...record, expiresAt } };
 }
 
 export async function startSession(
@@ -51,6 +57,7 @@ export async function startSession(
     email: user.email,
     name: user.name || user.email,
     authTime: now,
+    expiresAt: now + SESSION_TTL_SECONDS,
     createdAt: now,
   };
   await createSession(c.env, token, record);

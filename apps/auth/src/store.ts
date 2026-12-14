@@ -36,6 +36,8 @@ export interface SessionRecord {
   name: string;
   /** Epoch seconds of the actual password login. */
   authTime: number;
+  /** Absolute SSO session expiry (epoch seconds). */
+  expiresAt?: number;
   createdAt: number;
 }
 
@@ -47,6 +49,8 @@ export interface AuthCodeRecord {
   email?: string;
   name?: string;
   authTime: number;
+  /** Absolute SSO session expiry, propagated to resource servers. */
+  sessionExpiresAt: number;
   nonce?: string;
   codeChallenge?: string;
   codeChallengeMethod?: string;
@@ -60,6 +64,8 @@ export interface RefreshTokenRecord {
   name?: string;
   scope: string;
   authTime: number;
+  /** Absolute SSO session expiry, propagated to resource servers. */
+  sessionExpiresAt: number;
   expiresAt: number;
 }
 

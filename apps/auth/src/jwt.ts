@@ -13,6 +13,8 @@ export interface AccessTokenInput {
   scope: string;
   email?: string;
   name?: string;
+  /** Absolute SSO browser-session expiry (epoch seconds). */
+  sessionExpiresAt?: number;
 }
 
 export interface AccessTokenResult {
@@ -39,6 +41,7 @@ export interface AccessTokenClaims {
   scope: string;
   email?: string;
   name?: string;
+  sessionExpiresAt?: number;
   jti: string;
   iat: number;
   exp: number;
@@ -123,6 +126,9 @@ export async function signAccessToken(
   };
   if (input.email) payload.email = input.email;
   if (input.name) payload.name = input.name;
+  if (input.sessionExpiresAt) {
+    payload.sso_session_exp = input.sessionExpiresAt;
+  }
 
   const token = await new SignJWT(payload)
     .setProtectedHeader({ alg: "ES256", typ: "JWT", kid: material.kid })
@@ -200,6 +206,10 @@ export async function verifyAccessToken(
     scope: payload.scope,
     email: typeof payload.email === "string" ? payload.email : undefined,
     name: typeof payload.name === "string" ? payload.name : undefined,
+    sessionExpiresAt:
+      typeof payload.sso_session_exp === "number"
+        ? payload.sso_session_exp
+        : undefined,
     jti: payload.jti,
     iat: payload.iat,
     exp: payload.exp,

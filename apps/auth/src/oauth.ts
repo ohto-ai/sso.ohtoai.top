@@ -304,6 +304,7 @@ export async function issueTokens(
     subject: TokenSubject;
     scope: string;
     authTime: number;
+    sessionExpiresAt: number;
     nonce?: string;
   },
 ): Promise<IssuedTokenSet> {
@@ -321,6 +322,7 @@ export async function issueTokens(
     scope: scopes.join(" "),
     email: includeEmail,
     name: includeName,
+    sessionExpiresAt: input.sessionExpiresAt,
   });
 
   const body: Record<string, unknown> = {
@@ -328,6 +330,7 @@ export async function issueTokens(
     token_type: "Bearer",
     expires_in: ACCESS_TOKEN_TTL_SECONDS,
     scope: scopes.join(" "),
+    sso_session_exp: input.sessionExpiresAt,
   };
 
   if (scopes.includes("openid")) {
@@ -352,6 +355,7 @@ export async function issueTokens(
       name: input.subject.name,
       scope: scopes.join(" "),
       authTime: input.authTime,
+      sessionExpiresAt: input.sessionExpiresAt,
       expiresAt: now + REFRESH_TOKEN_TTL_SECONDS,
     };
     await createRefreshToken(env, refreshToken, record);

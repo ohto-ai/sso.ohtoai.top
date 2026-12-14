@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { SUPPORTED_SCOPES, parseScopes } from "../config";
+import { SESSION_TTL_SECONDS, SUPPORTED_SCOPES, parseScopes } from "../config";
 import {
   base64UrlEncode,
   sha256Bytes,
@@ -122,6 +122,9 @@ async function handleAuthorizationCode(
     },
     scope: record.scope,
     authTime: record.authTime,
+    sessionExpiresAt:
+      record.sessionExpiresAt ??
+      record.authTime + SESSION_TTL_SECONDS,
     nonce: record.nonce,
   });
 
@@ -177,6 +180,9 @@ async function handleRefreshToken(
     },
     scope: scopes.join(" "),
     authTime: record.authTime,
+    sessionExpiresAt:
+      record.sessionExpiresAt ??
+      record.authTime + SESSION_TTL_SECONDS,
   });
 
   return jsonResponse(tokens.body, 200, NO_STORE);
@@ -300,6 +306,7 @@ tokenRoutes.post("/internal/validate", async (c) => {
         client_id: claims.clientId,
         iat: claims.iat,
         exp: claims.exp,
+        sso_session_exp: claims.sessionExpiresAt ?? null,
       },
       200,
       NO_STORE,
