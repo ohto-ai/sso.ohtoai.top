@@ -4,7 +4,7 @@ import { CSRF_COOKIE_NAME, getIssuer, issuerIsSecure } from "./config";
 import { randomToken, timingSafeEqual } from "./crypto";
 import type { AppEnv } from "./env";
 
-const CSRF_MAX_AGE_SECONDS = 60 * 60;
+const CSRF_MAX_AGE_SECONDS = 24 * 60 * 60;
 
 export function ensureCsrfToken(c: Context<AppEnv>): string {
   const existing = getCookie(c, CSRF_COOKIE_NAME);
@@ -31,11 +31,13 @@ export function verifyCsrfToken(
   if (!cookie || !submitted) return false;
   if (!timingSafeEqual(cookie, submitted)) return false;
 
-  // Browser submissions include Origin. It must be this auth server.
+  // Browser submissions include Origin. Compare it with the URL this request
+  // actually arrived on, not the configured issuer: aliases or an internal
+  // hostname must not invalidate an otherwise correct double-submit token.
   const origin = c.req.header("Origin");
   if (origin) {
     try {
-      if (new URL(origin).origin !== new URL(getIssuer(c.env)).origin) {
+      if (new URL(origin).origin !== new URL(c.req.url).origin) {
         return false;
       }
     } catch {

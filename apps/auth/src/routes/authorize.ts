@@ -248,7 +248,7 @@ authorizeRoutes.post("/login", async (c) => {
       c,
       403,
       "安全校验失败",
-      "表单已过期或来源无效，请返回并重新登录。",
+      "表单已过期、Cookie 被浏览器拦截，或来源无效。请刷新页面后重新登录。",
       { code: "invalid_csrf" },
     );
   }
@@ -318,7 +318,7 @@ authorizeRoutes.post("/consent", async (c) => {
       c,
       403,
       "安全校验失败",
-      "表单已过期或来源无效，请重新发起授权。",
+      "表单已过期、Cookie 被浏览器拦截，或来源无效。请刷新页面后重新发起授权。",
       { code: "invalid_csrf" },
     );
   }

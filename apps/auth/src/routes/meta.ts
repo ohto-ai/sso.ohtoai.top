@@ -183,7 +183,7 @@ metaRoutes.get("/logout", async (c) => {
 metaRoutes.post("/logout", async (c) => {
   const form = await readForm(c);
   if (!form || !verifyCsrfToken(c, form.csrf)) {
-    return renderError(c, 403, "安全校验失败", "表单已过期，请重新操作。");
+    return renderError(c, 403, "安全校验失败", "表单已过期或 Cookie 被浏览器拦截，请刷新后重新操作。");
   }
   await endSession(c);
   return c.html(loggedOutPage(getIssuer(c.env)));
