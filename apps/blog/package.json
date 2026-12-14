@@ -1,0 +1,15 @@
+{
+  "name": "@ohtoai/blog",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8790",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ohtoai/sso-client": "*",
+    "hono": "^4.13.27"
+  }
+}

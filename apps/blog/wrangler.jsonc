@@ -1,0 +1,28 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "sso-blog-demo",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": false,
+
+  "routes": [{ "pattern": "blog.ohtoai.top", "custom_domain": true }],
+  "vars": {
+    "AUTH_ORIGIN": "https://sso.ohtoai.top",
+    "OAUTH_CLIENT_ID": "blog",
+    "OAUTH_REDIRECT_URI": "https://blog.ohtoai.top/auth/callback",
+    "OAUTH_SCOPES": "openid profile email offline_access"
+  },
+
+  // 授权服务器的 Worker 名称（wrangler.jsonc 中的 "name"）。
+  "services": [{ "binding": "AUTH", "service": "sso-auth" }],
+
+  // 执行 `wrangler kv namespace create BLOG_SESSIONS` 后填入 id。
+  "kv_namespaces": [
+    { "binding": "SESSIONS", "id": "22222222222222222222222222222222" }
+  ],
+
+  // 生产环境通过 `wrangler secret put` 设置：
+  //   OAUTH_CLIENT_SECRET  注册客户端时返回的 secret
+  //   INTERNAL_SECRET      与授权服务器一致的共享密钥
+  "observability": { "enabled": true }
+}

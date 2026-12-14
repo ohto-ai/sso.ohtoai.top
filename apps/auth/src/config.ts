@@ -1,0 +1,62 @@
+import type { Env } from "./env";
+
+export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+export const ID_TOKEN_TTL_SECONDS = 15 * 60;
+export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const AUTH_CODE_TTL_SECONDS = 5 * 60;
+export const AUTH_REQUEST_TTL_SECONDS = 10 * 60;
+export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const CONSENT_TTL_SECONDS = 180 * 24 * 60 * 60;
+export const LOGIN_ATTEMPT_WINDOW_SECONDS = 15 * 60;
+export const LOGIN_ATTEMPT_LIMIT = 10;
+
+export const SESSION_COOKIE_NAME = "sso_session";
+export const CSRF_COOKIE_NAME = "sso_csrf";
+
+export const SCOPE_DESCRIPTIONS: Record<string, string> = {
+  openid: "确认你的身份",
+  profile: "读取你的昵称和基本资料",
+  email: "读取你的邮箱地址",
+  offline_access: "在你离开后保持登录状态（刷新令牌）",
+};
+
+export const SUPPORTED_SCOPES = Object.keys(SCOPE_DESCRIPTIONS);
+
+export function getIssuer(env: Pick<Env, "ISSUER">): string {
+  const issuer = (env.ISSUER || "").trim().replace(/\/+$/, "");
+  if (!issuer) {
+    throw new Error("ISSUER is not configured");
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(issuer);
+  } catch {
+    throw new Error("ISSUER must be an absolute URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("ISSUER must use http or https");
+  }
+  if (parsed.origin !== issuer) {
+    throw new Error(
+      "ISSUER must be a canonical origin without path, query, hash or default port",
+    );
+  }
+  return issuer;
+}
+
+export function issuerIsSecure(issuer: string): boolean {
+  return issuer.startsWith("https://");
+}
+
+export function parseScopes(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const scopes: string[] = [];
+  for (const scope of raw.split(/\s+/)) {
+    if (!scope || seen.has(scope)) continue;
+    seen.add(scope);
+    scopes.push(scope);
+  }
+  return scopes;
+}

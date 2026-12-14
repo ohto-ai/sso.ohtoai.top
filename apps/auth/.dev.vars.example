@@ -1,0 +1,7 @@
+# Local development only. Do not commit the real .dev.vars file.
+# Run `npm run dev:init` to generate valid values automatically.
+ISSUER=http://127.0.0.1:8789
+SIGNING_KEY_JWK={"kty":"EC","crv":"P-256","x":"replace","y":"replace","d":"replace","kid":"dev-key","alg":"ES256","use":"sig"}
+INTERNAL_SECRET=replace-with-a-random-secret
+ADMIN_TOKEN=replace-with-a-random-admin-token
+ENVIRONMENT=development

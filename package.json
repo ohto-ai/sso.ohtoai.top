@@ -1,0 +1,32 @@
+{
+  "name": "ohtoai-sso",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted OAuth 2.1 / OIDC single sign-on for Cloudflare Workers",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev:auth": "npm run dev --workspace @ohtoai/sso-auth",
+    "dev:blog": "npm run dev --workspace @ohtoai/blog",
+    "deploy:auth": "npm run deploy --workspace @ohtoai/sso-auth",
+    "deploy:blog": "npm run deploy --workspace @ohtoai/blog",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "dev:init": "node scripts/dev-init.mjs",
+    "dev:seed": "node scripts/dev-seed.mjs",
+    "gen-keys": "node scripts/generate-keys.mjs",
+    "register-client": "node scripts/register-client.mjs",
+    "create-user": "node scripts/create-user.mjs",
+    "test:e2e": "node scripts/e2e.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261211.1",
+    "typescript": "5.9.3",
+    "wrangler": "4.160.0"
+  }
+}

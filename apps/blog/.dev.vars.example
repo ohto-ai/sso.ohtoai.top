@@ -1,0 +1,7 @@
+# Local development only. `npm run dev:seed` fills in the client secret.
+AUTH_ORIGIN=http://127.0.0.1:8789
+OAUTH_CLIENT_ID=blog
+OAUTH_CLIENT_SECRET=replace-me
+OAUTH_REDIRECT_URI=http://127.0.0.1:8790/auth/callback
+OAUTH_SCOPES=openid profile email offline_access
+INTERNAL_SECRET=must-match-auth-INTERNAL_SECRET

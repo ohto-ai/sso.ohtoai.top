@@ -1,0 +1,24 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "sso-auth",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": false,
+
+  // 自定义域名必须与 ISSUER 完全一致（协议 + 主机名，不带结尾斜杠）。
+  "routes": [{ "pattern": "sso.ohtoai.top", "custom_domain": true }],
+  "vars": {
+    "ISSUER": "https://sso.ohtoai.top"
+  },
+
+  // 执行 `wrangler kv namespace create OAUTH_KV` 后，把返回的 id 填到这里。
+  "kv_namespaces": [
+    { "binding": "OAUTH_KV", "id": "92953345c34a48d18090d959e1e25d20" }
+  ],
+
+  // 生产环境通过 `wrangler secret put <NAME>` 设置：
+  //   SIGNING_KEY_JWK  ES256 私钥 JWK（JSON 字符串，见 npm run gen-keys）
+  //   INTERNAL_SECRET  Service Binding 校验接口的共享密钥
+  //   ADMIN_TOKEN      管理 API 的 Bearer Token
+  "observability": { "enabled": true }
+}
