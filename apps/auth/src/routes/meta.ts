@@ -150,7 +150,7 @@ metaRoutes.get("/account", async (c) => {
     );
   }
 
-  const csrf = ensureCsrfToken(c);
+  const csrf = await ensureCsrfToken(c);
   return c.html(
     accountPage({
       issuer: getIssuer(c.env),
@@ -170,7 +170,7 @@ metaRoutes.get("/logout", async (c) => {
   if (!session) {
     return c.html(loggedOutPage(getIssuer(c.env)));
   }
-  const csrf = ensureCsrfToken(c);
+  const csrf = await ensureCsrfToken(c);
   return c.html(
     logoutPage({
       csrf,
@@ -182,7 +182,7 @@ metaRoutes.get("/logout", async (c) => {
 
 metaRoutes.post("/logout", async (c) => {
   const form = await readForm(c);
-  if (!form || !verifyCsrfToken(c, form.csrf)) {
+  if (!form || !(await verifyCsrfToken(c, form.csrf))) {
     return renderError(c, 403, "安全校验失败", "表单已过期或 Cookie 被浏览器拦截，请刷新后重新操作。");
   }
   await endSession(c);

@@ -243,7 +243,7 @@ authorizeRoutes.post("/login", async (c) => {
     });
   }
 
-  if (!verifyCsrfToken(c, form.csrf)) {
+  if (!(await verifyCsrfToken(c, form.csrf))) {
     return renderError(
       c,
       403,
@@ -313,7 +313,7 @@ authorizeRoutes.post("/consent", async (c) => {
       code: "invalid_request",
     });
   }
-  if (!verifyCsrfToken(c, form.csrf)) {
+  if (!(await verifyCsrfToken(c, form.csrf))) {
     return renderError(
       c,
       403,
@@ -457,7 +457,7 @@ async function renderLogin(
     status?: ContentfulStatusCode;
   },
 ): Promise<Response> {
-  const csrf = ensureCsrfToken(c);
+  const csrf = await ensureCsrfToken(c);
   const clientName = await clientNameFromReturnTo(c, options.returnTo);
   return c.html(
     loginPage({
@@ -478,7 +478,7 @@ async function renderConsent(
   session: ActiveSession,
   requestId: string,
 ): Promise<Response> {
-  const csrf = ensureCsrfToken(c);
+  const csrf = await ensureCsrfToken(c);
   let clientHost = "";
   try {
     clientHost = new URL(request.redirectUri).host;
