@@ -41,24 +41,56 @@ export async function verifyCsrfToken(
   submitted: string | undefined,
 ): Promise<boolean> {
   if (!submitted || submitted.length > 512) return false;
-  if (!(await verifySignedCsrfToken(c.env, submitted))) return false;
 
+  const cookie = getCookie(c, CSRF_COOKIE_NAME);
+  const cookieMatches = Boolean(
+    cookie && timingSafeEqual(cookie, submitted),
+  );
+  const signed = await verifySignedCsrfToken(c.env, submitted);
   const origin = c.req.header("Origin");
-  if (origin) {
-    // Browser form submission: same-origin check is the CSRF boundary. The
-    // signed token is unforgeable without the server secret, and an attacker
-    // page cannot read the victim's copy because of the same-origin policy.
-    try {
-      return new URL(origin).origin === new URL(c.req.url).origin;
-    } catch {
-      return false;
-    }
+  const sameOriginFetch = c.req.header("Sec-Fetch-Site") === "same-origin";
+
+  // An old login tab may still carry a pre-signing token. Keep accepting it
+  // when the double-submit cookie proves it was issued by this server.
+  if (!signed && !cookieMatches) {
+    logRejection(signed, cookieMatches, origin, sameOriginFetch);
+    return false;
   }
 
-  // Non-browser clients and old browsers may omit Origin. Fall back to the
-  // traditional double-submit cookie check.
-  const cookie = getCookie(c, CSRF_COOKIE_NAME);
-  return Boolean(cookie && timingSafeEqual(cookie, submitted));
+  if (origin) {
+    // Browser form submission. A matching Origin is the normal path; Chrome
+    // privacy tooling/extensions occasionally rewrite it, while Sec-Fetch-Site
+    // is browser-controlled and cannot be forged by a cross-site page.
+    let originMatches = false;
+    try {
+      originMatches = new URL(origin).origin === new URL(c.req.url).origin;
+    } catch {
+      originMatches = false;
+    }
+    if (originMatches || (signed && sameOriginFetch)) return true;
+    logRejection(signed, cookieMatches, origin, sameOriginFetch);
+    return false;
+  }
+
+  // Non-browser clients and old browsers may omit Origin.
+  if (cookieMatches) return true;
+  if (signed && sameOriginFetch) return true;
+  logRejection(signed, cookieMatches, origin, sameOriginFetch);
+  return false;
+}
+
+function logRejection(
+  signed: boolean,
+  cookieMatches: boolean,
+  origin: string | undefined,
+  sameOriginFetch: boolean,
+): void {
+  console.warn("[csrf] rejected", {
+    signed,
+    cookieMatches,
+    origin: origin || null,
+    sameOriginFetch,
+  });
 }
 
 async function signCsrfToken(env: AppEnv["Bindings"]): Promise<string> {
