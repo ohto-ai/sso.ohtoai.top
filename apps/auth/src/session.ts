@@ -35,7 +35,8 @@ export async function loadSession(
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = record.expiresAt ?? record.authTime + SESSION_TTL_SECONDS;
   if (expiresAt <= now) {
-    await deleteSession(c.env, token);
+    // The KV key was written with the same absolute TTL, so Cloudflare will
+    // remove it. Avoid spending a delete operation on an already-dead session.
     return null;
   }
   return { token, record: { ...record, expiresAt } };

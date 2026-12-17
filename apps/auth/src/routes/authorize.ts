@@ -195,6 +195,7 @@ authorizeRoutes.get("/authorize", async (c) => {
     }
     return renderLogin(c, {
       returnTo: `${url.pathname}?${returnParams.toString()}`,
+      clientName: client.name,
     });
   }
 
@@ -202,11 +203,11 @@ authorizeRoutes.get("/authorize", async (c) => {
     return fail("login_required", "No active session");
   }
 
-  const remembered = await getConsent(
-    c.env,
-    session.record.userId,
-    client.client_id,
-  );
+  // Trusted clients are auto-approved; only read stored consent when it can
+  // actually change the decision.
+  const remembered = client.trusted
+    ? undefined
+    : await getConsent(c.env, session.record.userId, client.client_id);
   const forceConsent = prompt.includes("consent");
   const autoApprove =
     !forceConsent &&
@@ -293,7 +294,7 @@ authorizeRoutes.post("/login", async (c) => {
   }
 
   if (!valid || !user) {
-    await recordFailedLogin(c.env, ip);
+    await recordFailedLogin(c.env, ip, attempts);
     return renderLogin(c, {
       returnTo,
       email: emailInput,
@@ -302,7 +303,11 @@ authorizeRoutes.post("/login", async (c) => {
     });
   }
 
-  await clearLoginAttempts(c.env, ip);
+  // A clean login has no login_attempt key; deleting it unconditionally was
+  // one avoidable KV delete on every sign-in.
+  if (attempts > 0) {
+    await clearLoginAttempts(c.env, ip);
+  }
   await startSession(c, user);
   return c.redirect(returnTo, 303);
 });
@@ -456,13 +461,15 @@ async function renderLogin(
   c: Context<AppEnv>,
   options: {
     returnTo: string;
+    clientName?: string;
     error?: string;
     email?: string;
     status?: ContentfulStatusCode;
   },
 ): Promise<Response> {
   const csrf = await ensureCsrfToken(c);
-  const clientName = await clientNameFromReturnTo(c, options.returnTo);
+  const clientName =
+    options.clientName ?? (await clientNameFromReturnTo(c, options.returnTo));
   return c.html(
     loginPage({
       csrf,

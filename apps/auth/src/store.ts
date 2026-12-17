@@ -465,8 +465,9 @@ export async function getLoginAttempts(
 export async function recordFailedLogin(
   env: Env,
   ip: string,
+  currentAttempts?: number,
 ): Promise<void> {
-  const current = await getLoginAttempts(env, ip);
+  const current = currentAttempts ?? (await getLoginAttempts(env, ip));
   await putJson(
     env,
     `login_attempt:${ip}`,
