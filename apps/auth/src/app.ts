@@ -20,6 +20,17 @@ const CSP = [
   "object-src 'none'",
 ].join("; ");
 
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4f46e5"/><stop offset="1" stop-color="#0891b2"/></linearGradient></defs>
+<rect width="40" height="40" rx="11" fill="url(#bg)"/>
+<path d="M31.2 11.2C26.7 6.8 19.1 5.7 12.5 9.1 6.4 12.2 4.5 18.3 7 23.2" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-opacity=".72"/>
+<path d="M8.8 28.8c4.5 4.4 12.1 5.5 18.7 2.1 6.1-3.1 8-9.2 5.5-14.1" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-opacity=".72"/>
+<path d="M20 11.7a8.3 8.3 0 1 0 7.3 12.2" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+<path d="m20 14.5 1.8 3.7 3.7 1.8-3.7 1.8-1.8 3.7-1.8-3.7-3.7-1.8 3.7-1.8 1.8-3.7Z" fill="#fff"/>
+<circle cx="32.5" cy="11.5" r="2.1" fill="#a5f3fc"/>
+<circle cx="7.5" cy="28.5" r="2.1" fill="#c7d2fe"/>
+</svg>`;
+
 export const app = new Hono<AppEnv>();
 
 app.use("*", async (c, next) => {
@@ -28,6 +39,13 @@ app.use("*", async (c, next) => {
   await next();
   applySecurityHeaders(c.res, c.env, requestId);
 });
+
+app.get("/favicon.svg", (c) =>
+  c.body(FAVICON_SVG, 200, {
+    "Content-Type": "image/svg+xml; charset=utf-8",
+    "Cache-Control": "public, max-age=604800",
+  }),
+);
 
 app.route("/", metaRoutes);
 app.route("/", authorizeRoutes);

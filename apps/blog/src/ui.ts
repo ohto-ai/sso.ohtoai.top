@@ -239,6 +239,7 @@ function layout(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${escapeHtml(options.description || "OhtoAi 的博客与 SSO 演示站点")}">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>${escapeHtml(options.title)} · OhtoAi</title>
 <style>${STYLE}</style>
 </head>

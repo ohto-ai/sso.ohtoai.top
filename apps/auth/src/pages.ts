@@ -200,6 +200,7 @@ function layout({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>${escapeHtml(title)} · ohtoai SSO</title>
 <style>${STYLE}</style>
 </head>
