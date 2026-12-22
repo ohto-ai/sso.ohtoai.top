@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ohtoai/sso-client": "*",
     "hono": "^4.13.27",
     "jose": "^6.3.1"
   }

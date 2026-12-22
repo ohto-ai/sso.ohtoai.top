@@ -1,4 +1,5 @@
 import type { Post } from "./posts";
+import { gravatarUrl } from "@ohtoai/sso-client";
 
 const STYLE = `
 :root {
@@ -137,8 +138,7 @@ a { color: inherit; }
 .identity { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
 .avatar {
   width: 48px; height: 48px; border-radius: 999px; display: grid; place-items: center;
-  background: linear-gradient(135deg, #6366f1, #0ea5e9); color: #fff;
-  font-weight: 750; font-size: 18px; flex: none;
+  object-fit: cover; background: var(--panel-soft); flex: none;
 }
 .identity-name { font-weight: 700; font-size: 16px; }
 .identity-email { color: var(--muted); font-size: 13px; }
@@ -265,9 +265,12 @@ ${options.body}
 </html>`;
 }
 
-function avatarLetter(user: BlogUser): string {
-  const source = (user.name || user.email || "?").trim();
-  return (Array.from(source)[0] || "?").toUpperCase();
+function avatar(user: BlogUser): string {
+  const url = gravatarUrl(user.email, 96);
+  const label = escapeHtml(user.name || user.email || "已认证用户");
+  return url
+    ? `<img class="avatar" src="${escapeHtml(url)}" alt="${label}" width="48" height="48" referrerpolicy="no-referrer">`
+    : `<div class="avatar" aria-label="${label}"></div>`;
 }
 
 function formatTime(value: number): string {
@@ -382,7 +385,7 @@ export function adminPage(options: {
   <section class="panel">
     <h2>当前身份</h2>
     <div class="identity">
-      <div class="avatar" aria-hidden="true">${escapeHtml(avatarLetter(options.user))}</div>
+      ${avatar(options.user)}
       <div>
         <div class="identity-name">${escapeHtml(options.user.name || options.user.email || "已认证用户")}</div>
         <div class="identity-email">${escapeHtml(options.user.email || "")}</div>

@@ -1,5 +1,6 @@
 import { SCOPE_DESCRIPTIONS } from "./config";
 import { escapeHtml, formatTimestamp } from "./http";
+import { gravatarUrl } from "@ohtoai/sso-client";
 
 const STYLE = `
 :root {
@@ -125,8 +126,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in sr
 }
 .avatar {
   width: 38px; height: 38px; border-radius: 999px; flex: none;
-  display: grid; place-items: center; color: #fff; font-weight: 700;
-  background: linear-gradient(135deg, #6366f1, #0ea5e9);
+  display: block; object-fit: cover; background: var(--panel-soft);
 }
 .user-name { font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
 .user-email { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
@@ -220,9 +220,12 @@ function brand(): string {
 </div>`;
 }
 
-function avatarLetter(name: string, email: string): string {
-  const source = (name || email || "?").trim();
-  return (Array.from(source)[0] || "?").toUpperCase();
+function avatar(name: string, email: string): string {
+  const url = gravatarUrl(email, 96);
+  const label = escapeHtml(name || email || "用户");
+  return url
+    ? `<img class="avatar" src="${escapeHtml(url)}" alt="${label}" width="38" height="38" referrerpolicy="no-referrer">`
+    : `<div class="avatar" aria-label="${label}"></div>`;
 }
 
 function errorBlock(message?: string): string {
@@ -304,7 +307,7 @@ export function consentPage(options: ConsentPageOptions): string {
   <p class="lede">以当前身份继续，并向此应用授予以下权限。</p>
   ${errorBlock(options.error)}
   <div class="user">
-    <div class="avatar" aria-hidden="true">${escapeHtml(avatarLetter(options.userName, options.userEmail))}</div>
+    ${avatar(options.userName, options.userEmail)}
     <div>
       <div class="user-name">${escapeHtml(options.userName || options.userEmail)}</div>
       <div class="user-email">${escapeHtml(options.userEmail)}</div>
@@ -375,7 +378,7 @@ export function homePage(options: HomePageOptions): string {
   ${
     options.loggedIn
       ? `<div class="user">
-          <div class="avatar" aria-hidden="true">${escapeHtml(avatarLetter(options.name || "", options.email || ""))}</div>
+          ${avatar(options.name || "", options.email || "")}
           <div>
             <div class="user-name">${escapeHtml(options.name || options.email || "已登录")}</div>
             <div class="user-email">${escapeHtml(options.email || "")}</div>
@@ -421,7 +424,7 @@ export function accountPage(options: AccountPageOptions): string {
   <h1>账户中心</h1>
   <p class="lede">这是你的统一身份。退出后，下次访问任何应用都需要重新登录。</p>
   <div class="user">
-    <div class="avatar" aria-hidden="true">${escapeHtml(avatarLetter(options.name || "", options.email || ""))}</div>
+    ${avatar(options.name || "", options.email || "")}
     <div>
       <div class="user-name">${escapeHtml(options.name || options.email || "")}</div>
       <div class="user-email">${escapeHtml(options.email || "")}</div>
