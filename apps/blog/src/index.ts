@@ -236,7 +236,7 @@ function applySecurityHeaders(response: Response): void {
   headers.set("Referrer-Policy", "no-referrer");
   headers.set(
     "Content-Security-Policy",
-    "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "default-src 'none'; style-src 'unsafe-inline'; img-src https://ohtoai.top https://*.ohtoai.top; font-src 'none'; connect-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
   );
   if (!headers.has("Cache-Control")) {
     headers.set("Cache-Control", "no-store");

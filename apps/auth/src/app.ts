@@ -11,7 +11,7 @@ import { tokenRoutes } from "./routes/token";
 const CSP = [
   "default-src 'none'",
   "style-src 'unsafe-inline'",
-  "img-src 'none'",
+  "img-src https://ohtoai.top https://*.ohtoai.top",
   "font-src 'none'",
   "connect-src 'none'",
   "form-action 'self' https: http://localhost:* http://127.0.0.1:*",
