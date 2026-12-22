@@ -4,7 +4,7 @@
 
 一个独立的授权服务器 Worker + 任意多个资源服务器 Worker。用户在认证中心登录一次，之后访问博客、音乐、网盘、图床等应用时，只需在首次使用时确认一次授权。没有独立服务器、没有 Docker、没有 Cloudflare Access，也不依赖任何第三方身份服务。
 
-> 示例域名：`https://sso.ohtoai.top`（认证中心）与 `https://blog.ohtoai.top`（示例博客）。换成你自己的域名时，请同步修改 `wrangler.jsonc`、`ISSUER` 和客户端回调地址。
+> 示例域名：`https://sso.ohtoai.top`（认证中心）与 `https://blog-demo.ohtoai.top`（示例博客）。换成你自己的域名时，请同步修改 `wrangler.jsonc`、`ISSUER` 和客户端回调地址。
 
 ## 特性
 

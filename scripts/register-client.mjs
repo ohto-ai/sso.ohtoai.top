@@ -7,7 +7,7 @@
  *     --origin https://sso.ohtoai.top \
  *     --client-id blog \
  *     --name "博客" \
- *     --redirect-uri https://blog.ohtoai.top/auth/callback \
+ *     --redirect-uri https://blog-demo.ohtoai.top/auth/callback \
  *     --scope "openid profile email offline_access"
  */
 const argv = process.argv.slice(2);
@@ -165,7 +165,7 @@ Options:
 
 Example:
   npm run register-client -- --client-id blog --name "博客" \\
-    --redirect-uri https://blog.ohtoai.top/auth/callback`);
+    --redirect-uri https://blog-demo.ohtoai.top/auth/callback`);
 }
 
 function fail(message) {

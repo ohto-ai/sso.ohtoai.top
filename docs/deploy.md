@@ -1,6 +1,6 @@
 # 部署说明
 
-本文以 `sso.ohtoai.top`（认证中心）和 `blog.ohtoai.top`（示例博客）为例。换成自己的域名时，需要同步修改四处：
+本文以 `sso.ohtoai.top`（认证中心）和 `blog-demo.ohtoai.top`（示例博客）为例。换成自己的域名时，需要同步修改四处：
 
 1. `apps/auth/wrangler.jsonc` 的 `ISSUER` 与 `routes`；
 2. `apps/blog/wrangler.jsonc` 的 `routes`、`AUTH_ORIGIN`、`OAUTH_REDIRECT_URI`；
@@ -185,7 +185,7 @@ npm run register-client -- \
   --origin https://sso.ohtoai.top \
   --client-id blog \
   --name "博客" \
-  --redirect-uri https://blog.ohtoai.top/auth/callback \
+  --redirect-uri https://blog-demo.ohtoai.top/auth/callback \
   --scope "openid profile email offline_access"
 ```
 
@@ -203,7 +203,7 @@ This secret is shown only once. ...
 
 ```bash
 npm run register-client -- --origin ... --client-id blog \
-  --redirect-uri https://blog.ohtoai.top/auth/callback --rotate-secret
+  --redirect-uri https://blog-demo.ohtoai.top/auth/callback --rotate-secret
 ```
 
 其他参数：
@@ -217,11 +217,11 @@ npm run register-client -- --origin ... --client-id blog \
 编辑 `apps/blog/wrangler.jsonc`：
 
 ```jsonc
-"routes": [{ "pattern": "blog.ohtoai.top", "custom_domain": true }],
+"routes": [{ "pattern": "blog-demo.ohtoai.top", "custom_domain": true }],
 "vars": {
   "AUTH_ORIGIN": "https://sso.ohtoai.top",
   "OAUTH_CLIENT_ID": "blog",
-  "OAUTH_REDIRECT_URI": "https://blog.ohtoai.top/auth/callback",
+  "OAUTH_REDIRECT_URI": "https://blog-demo.ohtoai.top/auth/callback",
   "OAUTH_SCOPES": "openid profile email offline_access"
 },
 "services": [{ "binding": "AUTH", "service": "sso-auth" }],
@@ -256,8 +256,8 @@ npx wrangler deploy
 
 ## 8. 验收
 
-1. 打开 `https://blog.ohtoai.top/`：公开文章应直接可访问。
-2. 打开 `https://blog.ohtoai.top/admin`：应跳转到 `https://sso.ohtoai.top/authorize?...`。
+1. 打开 `https://blog-demo.ohtoai.top/`：公开文章应直接可访问。
+2. 打开 `https://blog-demo.ohtoai.top/admin`：应跳转到 `https://sso.ohtoai.top/authorize?...`。
 3. 输入第 5 步创建的用户：首次应看到 Consent 页面，点“允许访问”。
 4. 回到博客 `/admin`，页面应显示 SSO 邮箱与 `sub`。
 5. 点“退出博客”应清除博客会话；再次访问 `/admin` 会重新走授权（若 SSO 会话仍在，通常只需极短时间自动完成）。

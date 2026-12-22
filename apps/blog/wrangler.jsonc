@@ -5,11 +5,13 @@
   "compatibility_date": "2025-11-01",
   "workers_dev": false,
 
-  "routes": [{ "pattern": "blog.ohtoai.top", "custom_domain": true }],
+  // 仅用于演示，使用独立的演示子域；不要改成已有站点（如 blog.ohtoai.top），
+  // 否则 wrangler deploy 会抢占该域名的流量。真实博客接入见 docs/integrate.md。
+  "routes": [{ "pattern": "blog-demo.ohtoai.top", "custom_domain": true }],
   "vars": {
     "AUTH_ORIGIN": "https://sso.ohtoai.top",
     "OAUTH_CLIENT_ID": "blog",
-    "OAUTH_REDIRECT_URI": "https://blog.ohtoai.top/auth/callback",
+    "OAUTH_REDIRECT_URI": "https://blog-demo.ohtoai.top/auth/callback",
     "OAUTH_SCOPES": "openid profile email offline_access"
   },
 
