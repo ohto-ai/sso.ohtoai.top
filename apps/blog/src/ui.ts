@@ -64,9 +64,9 @@ a { color: inherit; }
 .brand-mark {
   width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
   background: linear-gradient(135deg, #4f46e5, #0891b2); color: #fff;
-  font-weight: 800; font-size: 15px;
   box-shadow: 0 8px 20px -9px rgba(79, 70, 229, .9);
 }
+.brand-mark svg { width: 27px; height: 27px; display: block; }
 .brand-text { font-weight: 700; letter-spacing: -.02em; font-size: 15px; }
 .brand-text small { display: block; color: var(--muted); font-size: 10.5px; font-weight: 500; letter-spacing: .02em; }
 .nav { display: flex; align-items: center; gap: 5px; }
@@ -246,7 +246,16 @@ function layout(options: {
 <header class="site-header">
   <div class="header-inner">
     <a class="brand" href="/">
-      <span class="brand-mark" aria-hidden="true">O</span>
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M31.2 11.2C26.7 6.8 19.1 5.7 12.5 9.1 6.4 12.2 4.5 18.3 7 23.2" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-opacity=".72"/>
+          <path d="M8.8 28.8c4.5 4.4 12.1 5.5 18.7 2.1 6.1-3.1 8-9.2 5.5-14.1" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-opacity=".72"/>
+          <path d="M20 11.7a8.3 8.3 0 1 0 7.3 12.2" stroke="white" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="m20 14.5 1.8 3.7 3.7 1.8-3.7 1.8-1.8 3.7-1.8-3.7-3.7-1.8 3.7-1.8 1.8-3.7Z" fill="white"/>
+          <circle cx="32.5" cy="11.5" r="2.1" fill="#A5F3FC"/>
+          <circle cx="7.5" cy="28.5" r="2.1" fill="#C7D2FE"/>
+        </svg>
+      </span>
       <span class="brand-text">OhtoAi<small>写点东西 · 做点工具</small></span>
     </a>
     <nav class="nav" aria-label="主导航">

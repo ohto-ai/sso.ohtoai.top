@@ -71,9 +71,9 @@ body {
   width: 38px; height: 38px; border-radius: 11px; flex: none;
   display: grid; place-items: center;
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #fff; font-weight: 800; font-size: 17px; letter-spacing: -.02em;
   box-shadow: 0 8px 20px -8px rgba(79, 70, 229, .8);
 }
+.mark svg { width: 29px; height: 29px; display: block; }
 .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
 .brand-sub { font-size: 12px; color: var(--muted); margin-top: -2px; }
 h1 { margin: 0 0 8px; font-size: 23px; line-height: 1.3; letter-spacing: -.025em; }
@@ -212,7 +212,16 @@ ${showFooter ? `<footer class="page-footer">ohtoai SSO · ${issuer ? `<a href="$
 
 function brand(): string {
   return `<div class="brand">
-  <div class="mark" aria-hidden="true">S</div>
+  <div class="mark" aria-hidden="true">
+    <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M31.2 11.2C26.7 6.8 19.1 5.7 12.5 9.1 6.4 12.2 4.5 18.3 7 23.2" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-opacity=".72"/>
+      <path d="M8.8 28.8c4.5 4.4 12.1 5.5 18.7 2.1 6.1-3.1 8-9.2 5.5-14.1" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-opacity=".72"/>
+      <path d="M20 11.7a8.3 8.3 0 1 0 7.3 12.2" stroke="white" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="m20 14.5 1.8 3.7 3.7 1.8-3.7 1.8-1.8 3.7-1.8-3.7-3.7-1.8 3.7-1.8 1.8-3.7Z" fill="white"/>
+      <circle cx="32.5" cy="11.5" r="2.1" fill="#A5F3FC"/>
+      <circle cx="7.5" cy="28.5" r="2.1" fill="#C7D2FE"/>
+    </svg>
+  </div>
   <div>
     <div class="brand-name">ohtoai SSO</div>
     <div class="brand-sub">统一身份认证</div>
