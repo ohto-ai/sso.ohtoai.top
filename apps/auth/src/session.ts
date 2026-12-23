@@ -56,7 +56,7 @@ export async function startSession(
   const record: SessionRecord = {
     userId: user.id,
     email: user.email,
-    name: user.name || user.email,
+    name: user.name || user.email || "用户",
     authTime: now,
     expiresAt: now + SESSION_TTL_SECONDS,
     createdAt: now,

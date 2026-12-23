@@ -10,6 +10,15 @@ export interface Env {
   /** Bearer token for /admin/*. */
   ADMIN_TOKEN: string;
   ENVIRONMENT?: string;
+
+  /** Optional third-party login providers. A provider is enabled when both
+   *  its id and secret are configured. */
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  QQ_APP_ID?: string;
+  QQ_APP_KEY?: string;
 }
 
 export type AppEnv = {

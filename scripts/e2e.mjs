@@ -644,6 +644,365 @@ async function main() {
     "global logout clears SSO session",
   );
 
+  console.log("\nMock social login, linking and account merge");
+
+  async function mockLogin(jar, options) {
+    const startUrl = new URL("/auth/mock/start", authOrigin);
+    startUrl.searchParams.set("provider", options.provider);
+    if (options.returnTo) startUrl.searchParams.set("return_to", options.returnTo);
+    const start = await request(jar, startUrl);
+    if (start.status !== 200) {
+      throw new Error(`mock start failed: ${start.status}`);
+    }
+    const html = await start.clone().text();
+    const csrf = hidden(html, "csrf");
+    return request(jar, `${authOrigin}/auth/mock/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form({
+        csrf,
+        provider: options.provider,
+        mode: options.mode || "login",
+        return_to: options.returnTo || "",
+        email: options.email || "",
+        name: options.name || "",
+      }),
+    });
+  }
+
+  async function authorizeWithMock(jar, options, mock) {
+    const { challenge } = options.pkce;
+    const url = new URL("/authorize", authOrigin);
+    url.searchParams.set("client_id", options.clientId);
+    url.searchParams.set("redirect_uri", options.redirectUri);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("scope", options.scopes.join(" "));
+    url.searchParams.set("state", options.state);
+    url.searchParams.set("code_challenge", challenge);
+    url.searchParams.set("code_challenge_method", "S256");
+    if (options.nonce) url.searchParams.set("nonce", options.nonce);
+
+    let response = await request(jar, url);
+    const loginHtml = await response.clone().text();
+    check(
+      response.status === 200 && loginHtml.includes("/auth/mock/start"),
+      `login page offers mock ${mock.provider} login`,
+    );
+    const returnTo = hidden(loginHtml, "return_to");
+    const mockResponse = await mockLogin(jar, { ...mock, returnTo });
+    check(
+      mockResponse.status === 303,
+      `mock ${mock.provider} login redirects`,
+      `status=${mockResponse.status}`,
+    );
+    response = await request(
+      jar,
+      new URL(mockResponse.headers.get("location"), authOrigin),
+    );
+    response = await consentIfNeeded(jar, response);
+    if (response.status !== 302) {
+      const body = await response.clone().text();
+      throw new Error(
+        `authorize after mock login did not redirect (status ${response.status}): ${body.slice(0, 300)}`,
+      );
+    }
+    const location = new URL(response.headers.get("location"), authOrigin);
+    return {
+      code: location.searchParams.get("code"),
+      error: location.searchParams.get("error"),
+    };
+  }
+
+  async function exchangeMockCode(code, pkce) {
+    const exchanged = await tokenRequest(
+      {
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: "http://127.0.0.1:9999/callback",
+        code_verifier: pkce.verifier,
+        client_id: "e2e-client",
+        client_secret: confidential.client_secret,
+      },
+      null,
+    );
+    check(exchanged.response.status === 200, "mock login token exchange succeeds");
+    return exchanged.data;
+  }
+
+  const runId = randomBytes(4).toString("hex");
+  const socialEmail = `social-${runId}@local.test`;
+  const githubJar = newJar();
+  const githubPkce = makePkce();
+  const githubAuth = await authorizeWithMock(
+    githubJar,
+    {
+      clientId: "e2e-client",
+      redirectUri: "http://127.0.0.1:9999/callback",
+      scopes: ["openid", "profile", "email"],
+      state: "github-state",
+      pkce: githubPkce,
+    },
+    { provider: "github", email: socialEmail, name: "Social User" },
+  );
+  check(Boolean(githubAuth.code), "mock GitHub login returns authorization code");
+  const githubTokens = await exchangeMockCode(githubAuth.code, githubPkce);
+  const githubClaims = decodeJwt(githubTokens.id_token);
+  const socialSub = githubClaims?.sub;
+  check(githubClaims?.email === socialEmail, "mock GitHub account has email claim");
+  check(githubClaims?.name === "Social User", "mock GitHub account has name claim");
+  check(
+    typeof socialSub === "string" && socialSub.startsWith("u_"),
+    "account sub is random account id",
+  );
+
+  let adminUsers = (await admin("/admin/users")).users;
+  const createdSocial = adminUsers.find((user) => user.email === socialEmail);
+  check(
+    Boolean(createdSocial) && createdSocial.id === socialSub,
+    "login-as-registration created account",
+  );
+  check(createdSocial?.has_password === false, "third-party account has no password");
+
+  // Google with the same verified email must auto-link to the same account.
+  const googleJar = newJar();
+  const googlePkce = makePkce();
+  const googleAuth = await authorizeWithMock(
+    googleJar,
+    {
+      clientId: "e2e-client",
+      redirectUri: "http://127.0.0.1:9999/callback",
+      scopes: ["openid", "profile", "email"],
+      state: "google-state",
+      pkce: googlePkce,
+    },
+    { provider: "google", email: socialEmail, name: "Social User G" },
+  );
+  const googleTokens = await exchangeMockCode(googleAuth.code, googlePkce);
+  const googleClaims = decodeJwt(googleTokens.id_token);
+  check(
+    googleClaims?.sub === socialSub,
+    "verified email auto-links Google to existing account",
+  );
+  adminUsers = (await admin("/admin/users")).users;
+  check(
+    adminUsers.filter((user) => user.email === socialEmail).length === 1,
+    "no duplicate account for same verified email",
+  );
+
+  // QQ has no email: registers a separate account.
+  const qqName = `QQ 用户 ${runId}`;
+  const qqJar = newJar();
+  const qqPkce = makePkce();
+  const qqAuth = await authorizeWithMock(
+    qqJar,
+    {
+      clientId: "e2e-client",
+      redirectUri: "http://127.0.0.1:9999/callback",
+      scopes: ["openid", "profile", "email"],
+      state: "qq-state",
+      pkce: qqPkce,
+    },
+    { provider: "qq", email: "", name: qqName },
+  );
+  const qqTokens = await exchangeMockCode(qqAuth.code, qqPkce);
+  const qqClaims = decodeJwt(qqTokens.id_token);
+  const qqSub = qqClaims?.sub;
+  check(
+    typeof qqSub === "string" && qqSub !== socialSub,
+    "QQ without email creates a separate account",
+  );
+  check(qqClaims?.email === undefined, "QQ account has no email claim");
+
+  const qqAccount = await request(qqJar, `${authOrigin}/account`);
+  const qqAccountHtml = await qqAccount.text();
+  check(
+    qqAccountHtml.includes("登录方式") && qqAccountHtml.includes(qqName),
+    "account center lists login methods",
+  );
+  check(
+    qqAccountHtml.includes('action="/account/link/mock"'),
+    "account center offers local mock linking",
+  );
+  const qqAccountCsrf = hidden(qqAccountHtml, "csrf");
+  check(Boolean(qqAccountCsrf), "account page has CSRF for account actions");
+
+  const linkMockForm = await request(qqJar, `${authOrigin}/account/link/mock`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({ csrf: qqAccountCsrf, provider: "github" }),
+  });
+  const linkMockHtml = await linkMockForm.text();
+  check(
+    linkMockForm.status === 200 && linkMockHtml.includes("模拟 GitHub"),
+    "mock link form renders",
+  );
+  const linkCsrf = hidden(linkMockHtml, "csrf");
+  const conflict = await request(qqJar, `${authOrigin}/auth/mock/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({
+      csrf: linkCsrf,
+      provider: "github",
+      mode: "link",
+      return_to: "/account",
+      email: socialEmail,
+      name: "Social User",
+    }),
+  });
+  const conflictHtml = await conflict.text();
+  check(
+    conflict.status === 200 && conflictHtml.includes("合并账户"),
+    "linking an identity owned by another account asks to merge",
+  );
+  const mergeCsrf = hidden(conflictHtml, "csrf");
+  const mergeToken = hidden(conflictHtml, "token");
+  check(Boolean(mergeCsrf && mergeToken), "merge confirmation has CSRF and token");
+  const mergeConfirm = await request(qqJar, `${authOrigin}/account/merge/confirm`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({ csrf: mergeCsrf, token: mergeToken, decision: "approve" }),
+  });
+  check(
+    mergeConfirm.status === 303 &&
+      mergeConfirm.headers.get("location") === "/account?notice=merged",
+    "explicit merge confirmation merges into current account",
+  );
+
+  const boundAccount = await request(qqJar, `${authOrigin}/account`);
+  const boundHtml = await boundAccount.text();
+  check(
+    boundHtml.includes("登录方式") &&
+      !boundHtml.includes('action="/account/link/mock"'),
+    "already-bound providers are not offered for binding again",
+  );
+  const boundCsrf = hidden(boundHtml, "csrf");
+  const duplicateBind = await request(qqJar, `${authOrigin}/account/link/mock`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({ csrf: boundCsrf, provider: "github" }),
+  });
+  check(
+    duplicateBind.status === 303 &&
+      duplicateBind.headers.get("location") ===
+        "/account?notice=provider_already_bound",
+    "server rejects binding a second identity for the same provider",
+  );
+
+  adminUsers = (await admin("/admin/users")).users;
+  const mergedAccount = adminUsers.find((user) => user.id === qqSub);
+  check(
+    Boolean(mergedAccount) && mergedAccount.email === socialEmail,
+    "survivor account adopts merged email",
+  );
+  check(
+    !adminUsers.some((user) => user.id === socialSub),
+    "merged-away account is removed",
+  );
+
+  // After merge, the GitHub identity resolves to the survivor account.
+  const afterMergeJar = newJar();
+  const afterMergePkce = makePkce();
+  const afterMergeAuth = await authorizeWithMock(
+    afterMergeJar,
+    {
+      clientId: "e2e-client",
+      redirectUri: "http://127.0.0.1:9999/callback",
+      scopes: ["openid", "profile", "email"],
+      state: "after-merge",
+      pkce: afterMergePkce,
+    },
+    { provider: "github", email: socialEmail, name: "Social User" },
+  );
+  const afterMergeTokens = await exchangeMockCode(
+    afterMergeAuth.code,
+    afterMergePkce,
+  );
+  check(
+    decodeJwt(afterMergeTokens.id_token)?.sub === qqSub,
+    "moved identity logs into survivor account",
+  );
+
+  // Password-based merge of another account into the logged-in account.
+  const mergeTargetEmail = `merge-${runId}@local.test`;
+  await admin("/admin/users", {
+    method: "POST",
+    body: JSON.stringify({
+      email: mergeTargetEmail,
+      password: "merge-target-password",
+      name: "Merge Target",
+    }),
+  });
+  const mergeJar = newJar();
+  const mergePkce = makePkce();
+  const mergeAuth = await authorize(mergeJar, {
+    clientId: "e2e-client",
+    redirectUri: "http://127.0.0.1:9999/callback",
+    scopes: ["openid", "email"],
+    state: "password-merge",
+    pkce: mergePkce,
+  });
+  check(Boolean(mergeAuth.code), "password account login before merge");
+  const mergePage = await request(mergeJar, `${authOrigin}/account`);
+  const mergePageHtml = await mergePage.text();
+  const mergePageCsrf = hidden(mergePageHtml, "csrf");
+  const passwordMerge = await request(mergeJar, `${authOrigin}/account/merge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({
+      csrf: mergePageCsrf,
+      email: mergeTargetEmail,
+      password: "merge-target-password",
+    }),
+  });
+  check(
+    passwordMerge.status === 303 &&
+      passwordMerge.headers.get("location") === "/account?notice=merged",
+    "password-based account merge succeeds",
+  );
+  adminUsers = (await admin("/admin/users")).users;
+  check(
+    !adminUsers.some((user) => user.email === mergeTargetEmail),
+    "merged password account is removed",
+  );
+
+  // An account with only one credential cannot unlink it.
+  const soloEmail = `solo-${runId}@local.test`;
+  const soloJar = newJar();
+  const soloPkce = makePkce();
+  const soloAuth = await authorizeWithMock(
+    soloJar,
+    {
+      clientId: "e2e-client",
+      redirectUri: "http://127.0.0.1:9999/callback",
+      scopes: ["openid", "profile", "email"],
+      state: "solo-state",
+      pkce: soloPkce,
+    },
+    { provider: "github", email: soloEmail, name: "Solo User" },
+  );
+  check(Boolean(soloAuth.code), "solo mock account created");
+  const soloPage = await request(soloJar, `${authOrigin}/account`);
+  const soloHtml = await soloPage.text();
+  const soloCsrf = hidden(soloHtml, "csrf");
+  check(
+    !soloHtml.includes('action="/account/unlink"'),
+    "last login method is not unlinkable in UI",
+  );
+  const soloSubject = `mock_${createHash("sha256")
+    .update(`github:${soloEmail}`)
+    .digest("hex")
+    .slice(0, 24)}`;
+  const soloUnlink = await request(soloJar, `${authOrigin}/account/unlink`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({ csrf: soloCsrf, provider: "github", subject: soloSubject }),
+  });
+  check(
+    soloUnlink.status === 303 &&
+      soloUnlink.headers.get("location") === "/account?notice=unlink_last",
+    "server refuses to unlink the last login method",
+  );
+
   console.log(`\n${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }

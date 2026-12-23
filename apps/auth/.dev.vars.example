@@ -5,3 +5,11 @@ SIGNING_KEY_JWK={"kty":"EC","crv":"P-256","x":"replace","y":"replace","d":"repla
 INTERNAL_SECRET=replace-with-a-random-secret
 ADMIN_TOKEN=replace-with-a-random-admin-token
 ENVIRONMENT=development
+# Optional: real third-party login providers (enable a provider by setting
+# both its id and secret). Leave unset to use the local mock login instead.
+# GITHUB_CLIENT_ID=
+# GITHUB_CLIENT_SECRET=
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# QQ_APP_ID=
+# QQ_APP_KEY=

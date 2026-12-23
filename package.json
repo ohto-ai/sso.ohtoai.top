@@ -19,6 +19,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "dev:init": "node scripts/dev-init.mjs",
     "dev:seed": "node scripts/dev-seed.mjs",
+    "dev:reset": "node scripts/dev-reset.mjs",
     "gen-keys": "node scripts/generate-keys.mjs",
     "register-client": "node scripts/register-client.mjs",
     "create-user": "node scripts/create-user.mjs",

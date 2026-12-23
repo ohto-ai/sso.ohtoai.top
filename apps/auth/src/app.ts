@@ -6,6 +6,7 @@ import { errorPage } from "./pages";
 import { adminRoutes } from "./routes/admin";
 import { authorizeRoutes } from "./routes/authorize";
 import { metaRoutes } from "./routes/meta";
+import { providerRoutes } from "./routes/providers";
 import { tokenRoutes } from "./routes/token";
 
 const CSP = [
@@ -49,6 +50,7 @@ app.get("/favicon.svg", (c) =>
 
 app.route("/", metaRoutes);
 app.route("/", authorizeRoutes);
+app.route("/", providerRoutes);
 app.route("/", tokenRoutes);
 app.route("/admin", adminRoutes);
 

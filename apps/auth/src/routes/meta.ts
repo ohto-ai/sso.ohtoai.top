@@ -2,11 +2,13 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
+  PROVIDER_NAMES,
   SUPPORTED_SCOPES,
   getIssuer,
 } from "../config";
 import { ensureCsrfToken, verifyCsrfToken } from "../csrf";
 import type { AppEnv } from "../env";
+import { formatTimestamp } from "../http";
 import { getJwks } from "../jwt";
 import { jsonResponse } from "../oauth";
 import {
@@ -16,7 +18,9 @@ import {
   loggedOutPage,
   logoutPage,
 } from "../pages";
+import { enabledProviders, isMockEnabled } from "../providers";
 import { endSession, loadSession } from "../session";
+import { getUserById, listIdentitiesForUser } from "../store";
 
 export const metaRoutes = new Hono<AppEnv>();
 
@@ -66,6 +70,8 @@ metaRoutes.get("/health", async (c) => {
       ok,
       issuer,
       checks,
+      providers: enabledProviders(c.env).map((provider) => provider.id),
+      mock_provider: isMockEnabled(c.env),
     },
     ok ? 200 : 503,
     NO_STORE,
@@ -151,16 +157,41 @@ metaRoutes.get("/account", async (c) => {
   }
 
   const csrf = await ensureCsrfToken(c);
+  const [user, identities] = await Promise.all([
+    getUserById(c.env, session.record.userId),
+    listIdentitiesForUser(c.env, session.record.userId),
+  ]);
+  const notice = ACCOUNT_NOTICES[c.req.query("notice") || ""];
   return c.html(
     accountPage({
       issuer: getIssuer(c.env),
       loggedIn: true,
       csrf,
       userId: session.record.userId,
-      email: session.record.email,
-      name: session.record.name,
+      email: user?.email ?? session.record.email,
+      name: user?.name ?? session.record.name,
       authTime: session.record.authTime,
-      createdAt: session.record.createdAt,
+      createdAt: user?.createdAt ?? session.record.createdAt,
+      hasPassword: Boolean(user?.passwordHash),
+      identities: identities.map((identity) => ({
+        provider: identity.provider,
+        providerName: PROVIDER_NAMES[identity.provider] || identity.provider,
+        subject: identity.subject,
+        label: identity.name || identity.email || identity.subject,
+        meta: [
+          identity.email ? `邮箱 ${identity.email}` : "",
+          identity.linkedBy ? linkedByLabel(identity.linkedBy) : "",
+          identity.linkedAt
+            ? `绑定于 ${formatTimestamp(identity.linkedAt)}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+      providers: enabledProviders(c.env),
+      boundProviders: identities.map((identity) => identity.provider),
+      mockEnabled: isMockEnabled(c.env),
+      notice,
     }),
   );
 });
@@ -188,6 +219,32 @@ metaRoutes.post("/logout", async (c) => {
   await endSession(c);
   return c.html(loggedOutPage(getIssuer(c.env)));
 });
+
+const ACCOUNT_NOTICES: Record<string, string> = {
+  linked: "已绑定新的登录方式。",
+  unlinked: "已解绑该登录方式。",
+  unlink_last: "至少需要保留一种登录方式，无法解绑。",
+  unlink_failed: "解绑失败，未找到该登录方式。",
+  provider_already_bound: "当前账户已绑定该登录方式。如需更换，请先解绑或使用账户合并。",
+  merged: "已将对方账户合并到当前账户。",
+  merge_cancelled: "已取消合并。",
+  merge_failed: "合并失败：账户不存在，或邮箱与密码不正确。",
+  merge_self: "不能合并当前账户自身。",
+  merge_rate_limited: "尝试次数过多，请稍后再试。",
+};
+
+function linkedByLabel(linkedBy: string): string {
+  switch (linkedBy) {
+    case "registration":
+      return "首次登录创建";
+    case "email":
+      return "按已验证邮箱自动关联";
+    case "manual":
+      return "账户中心绑定";
+    default:
+      return "";
+  }
+}
 
 async function readForm(
   c: Context<AppEnv>,

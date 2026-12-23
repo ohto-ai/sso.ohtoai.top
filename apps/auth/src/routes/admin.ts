@@ -13,6 +13,7 @@ import {
   extractBearerToken,
 } from "../oauth";
 import {
+  deleteAccount,
   deleteClient,
   deleteConsentsForClient,
   deleteRefreshTokensForClient,
@@ -22,6 +23,7 @@ import {
   getUserByEmail,
   listClients,
   listUsers,
+  mergeAccounts,
   normalizeEmail,
   putClient,
   putUser,
@@ -59,6 +61,8 @@ adminRoutes.get("/", (c) =>
       "DELETE /admin/clients/:client_id",
       "GET /admin/users",
       "POST /admin/users",
+      "DELETE /admin/users/:user_id",
+      "POST /admin/users/merge",
     ],
   }),
 );
@@ -176,12 +180,46 @@ adminRoutes.get("/users", async (c) => {
   return c.json({
     users: users.map((user) => ({
       id: user.id,
-      email: user.email,
+      email: user.email ?? null,
       name: user.name,
+      email_verified: Boolean(user.emailVerified),
+      has_password: Boolean(user.passwordHash),
       created_at: user.createdAt,
       updated_at: user.updatedAt,
     })),
   });
+});
+
+adminRoutes.post("/users/merge", async (c) => {
+  const body = await readJson(c);
+  if (!body) return badRequest(c, "Body must be a JSON object");
+
+  const from = requiredString(body.from, 200);
+  const to = requiredString(body.to, 200);
+  if (!from || !to) {
+    return badRequest(c, "from and to user ids are required");
+  }
+  if (from === to) {
+    return badRequest(c, "from and to must differ");
+  }
+
+  const result = await mergeAccounts(c.env, from, to);
+  if (!result) {
+    return c.json(
+      { error: "not_found", message: "Both accounts must exist" },
+      404,
+    );
+  }
+  return c.json({ merged: true, ...result });
+});
+
+adminRoutes.delete("/users/:userId", async (c) => {
+  const userId = c.req.param("userId");
+  const deleted = await deleteAccount(c.env, userId);
+  if (!deleted) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  return c.json({ deleted: true, user_id: userId });
 });
 
 adminRoutes.post("/users", async (c) => {
@@ -211,6 +249,8 @@ adminRoutes.post("/users", async (c) => {
   const user: UserRecord = existing
     ? {
         ...existing,
+        email,
+        emailVerified: true,
         name: nameValue || existing.name,
         passwordHash,
         updatedAt: now,
@@ -218,28 +258,29 @@ adminRoutes.post("/users", async (c) => {
     : {
         id: `u_${randomToken(18)}`,
         email,
+        emailVerified: true,
         name: nameValue || email.split("@")[0] || email,
         passwordHash,
         createdAt: now,
         updatedAt: now,
       };
-  await putUser(c.env, user);
+  const saved = await putUser(c.env, user, existing?.email);
 
   if (existing) {
     // Password reset must invalidate existing browser sessions and refresh
     // tokens for this user.
-    await deleteSessionsForUser(c.env, user.id);
-    await deleteRefreshTokensForUser(c.env, user.id);
+    await deleteSessionsForUser(c.env, saved.id);
+    await deleteRefreshTokensForUser(c.env, saved.id);
   }
 
   return c.json({
     created: !existing,
     user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      created_at: user.createdAt,
-      updated_at: user.updatedAt,
+      id: saved.id,
+      email: saved.email ?? null,
+      name: saved.name,
+      created_at: saved.createdAt,
+      updated_at: saved.updatedAt,
     },
   });
 });

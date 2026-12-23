@@ -23,6 +23,7 @@ import {
   scopesSatisfy,
 } from "../oauth";
 import { consentPage, errorPage, loginPage } from "../pages";
+import { enabledProviders, isMockEnabled } from "../providers";
 import {
   clearLoginAttempts,
   deleteConsent,
@@ -282,14 +283,14 @@ authorizeRoutes.post("/login", async (c) => {
   const email = normalizeEmail(emailInput);
   const user = await getUserByEmail(c.env, email);
   let valid = false;
-  if (user) {
+  if (user?.passwordHash) {
     try {
       valid = await verifyPassword(password, user.passwordHash);
     } catch {
       valid = false;
     }
   } else {
-    // Keep timing similar for unknown accounts.
+    // Keep timing similar for unknown accounts and password-less accounts.
     await burnPasswordWork(password);
   }
 
@@ -478,6 +479,8 @@ async function renderLogin(
       email: options.email,
       error: options.error,
       issuer: getIssuer(c.env),
+      providers: enabledProviders(c.env),
+      mockEnabled: isMockEnabled(c.env),
     }),
     options.status ?? 200,
   );
@@ -503,7 +506,7 @@ async function renderConsent(
       clientName: request.client.name,
       clientHost,
       userName: session.record.name,
-      userEmail: session.record.email,
+      userEmail: session.record.email || "",
       scopes: request.scopes,
       issuer: getIssuer(c.env),
     }),

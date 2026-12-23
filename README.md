@@ -10,7 +10,9 @@
 
 - **OAuth 2.1 授权码流程**：仅支持 `response_type=code`，所有客户端强制 PKCE（S256），机密客户端支持 `client_secret_basic` / `client_secret_post`。
 - **OIDC**：Discovery、JWKS、ID Token、UserInfo；`iss` 与自定义域名严格一致。
-- **登录与授权页**：邮箱 + 密码登录，Consent 页面支持“记住此应用”，账户中心与退出登录。
+- **登录与授权页**：邮箱 + 密码登录，以及 GitHub / Google / QQ 第三方登录（首次登录自动创建账户），Consent 页面支持“记住此应用”，账户中心与退出登录。
+- **账户与登录方式分离**：账户以随机 `id` 为主键（即 OIDC `sub`），邮箱和第三方身份都是指向账户的索引；支持在账户中心绑定/解绑登录方式，以及显式合并两个账户。
+- **本地模拟登录**：`ENVIRONMENT=development` 时提供模拟 GitHub / Google / QQ 登录，无需真实第三方应用即可测试注册、自动关联与账户合并。
 - **令牌**：ES256 JWT 访问令牌（15 分钟）、刷新令牌（30 天，轮换）、撤销接口。
 - **内部校验**：资源服务器通过 Service Binding 调用 `/internal/validate`，生产环境禁止回退到公网；接口另有共享密钥保护。
 - **资源服务器 SDK**：`@ohtoai/sso-client` 封装登录、回调、服务端会话、自动刷新、令牌校验与退出。
@@ -85,7 +87,43 @@ npm run dev:blog          # 终端 3：http://127.0.0.1:8790
 npm run test:e2e
 ```
 
+### 本地试用第三方登录
+
+本地 `.dev.vars` 默认带有 `ENVIRONMENT=development`，此时登录页会出现“本地模拟 GitHub / Google / QQ 登录”入口，可以直接测试：
+
+- 首次用任意模拟身份登录 → 自动创建账户并在账户中心显示该登录方式；
+- GitHub 与 Google 使用**同一个已验证邮箱** → 自动关联到同一个账户；
+- QQ 不提供邮箱 → 默认创建独立账户，可在账户中心绑定其他方式；
+- 在账户中心绑定一个已属于其他账户的第三方身份 → 提示确认合并两个账户；
+- 绑定/解绑登录方式、输入另一账户邮箱密码合并账户。
+
+也可以配置真实第三方登录（在 `apps/auth/.dev.vars` 中加入并重启 `dev:auth`）：
+
+```text
+# GitHub OAuth App
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+# Google OAuth 2.0 Client
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+# QQ 互联
+QQ_APP_ID=...
+QQ_APP_KEY=...
+```
+
+回调地址分别为：
+
+```text
+http://127.0.0.1:8789/auth/github/callback
+http://127.0.0.1:8789/auth/google/callback
+http://127.0.0.1:8789/auth/qq/callback
+```
+
+只有同时配置了某个 Provider 的 id 与 secret，登录页才会显示对应入口。生产环境把 ISSUER 换成正式域名后，回调地址改为 `https://sso.ohtoai.top/auth/<provider>/callback`。
+
 > 如果重新执行 `npm run dev:seed`，client secret 会轮换；已经启动的 `dev:blog` 需要重启才能读到新值。
+
+> `npm run test:e2e` 会在本地 KV 里留下测试账户和 `e2e-*` 客户端；试用前可执行 `npm run dev:reset` 清理（保留 `admin@local.test` 和 `blog` 客户端，需要 `dev:auth` 正在运行）。
 
 > 本地统一使用 `127.0.0.1` 而不是 `localhost`：Wrangler 默认绑定 IPv4，而 `localhost` 可能先解析到 IPv6，命中机器上的其他服务。如果 8789/8790 被占用，请同时修改 `apps/*/package.json` 的端口、`.dev.vars` 里的地址、注册的回调地址与 `dev-init.mjs` 的默认值。
 
@@ -110,6 +148,12 @@ npm run test:e2e
 | --- | --- | --- |
 | GET | `/authorize` | 授权码流程入口，展示登录或 Consent 页 |
 | POST | `/login` | 邮箱密码登录（CSRF 保护） |
+| GET | `/auth/:provider/start` | 发起 GitHub / Google / QQ 登录（`provider` = `github` / `google` / `qq`） |
+| GET | `/auth/:provider/callback` | 第三方登录回调 |
+| POST | `/account/link/:provider` | 已登录账户绑定第三方登录方式（CSRF 保护） |
+| POST | `/account/unlink` | 解绑登录方式（至少保留一种凭据） |
+| POST | `/account/merge` | 输入另一账户邮箱密码并将其合并到当前账户 |
+| POST | `/account/merge/confirm` | 确认合并与当前账户冲突的第三方身份所属账户 |
 | POST | `/consent` | 确认或拒绝授权（CSRF 保护） |
 | POST | `/token` | 授权码 / 刷新令牌换取令牌 |
 | POST | `/revoke` | RFC 7009 撤销刷新令牌或访问令牌 |
@@ -124,6 +168,8 @@ npm run test:e2e
 | GET/POST | `/admin/clients` | 列出 / 注册或更新客户端（Bearer `ADMIN_TOKEN`） |
 | DELETE | `/admin/clients/:id` | 删除客户端 |
 | GET/POST | `/admin/users` | 列出 / 创建用户或重置密码 |
+| DELETE | `/admin/users/:user_id` | 删除账户及其登录方式、会话与授权 |
+| POST | `/admin/users/merge` | 管理员将 `from` 账户合并进 `to` 账户（`{ from, to }`） |
 
 ### Scopes
 
@@ -163,13 +209,38 @@ npm run test:e2e
 - 页面带严格 CSP、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`nosniff`。
 - `/internal/validate` 首先检查共享密钥，再校验 JWT 签名、issuer、audience、`token_use` 与撤销名单。
 - 管理 API 只接受高熵 `ADMIN_TOKEN`；管理操作不暴露密码哈希。
+- 第三方登录：一次性 `state`（KV + HttpOnly Cookie 双重校验）、Google 校验 `id_token` 签名/nonce/audience 并要求 `email_verified`，GitHub 只采信已验证邮箱；QQ 不提供邮箱，账户可无邮箱。
+- 账户绑定需要已登录会话 + CSRF；绑定到其他账户的第三方身份不会静默合并，必须显式确认；解绑时至少保留一种登录凭据。
+- 本地模拟登录仅在 `ENVIRONMENT=development` 时启用，生产部署不设置该变量即关闭。
+
+## 第三方登录与账户模型
+
+KV 键布局：
+
+```text
+user:<accountId>               账户主数据（accountId 即 OIDC sub，永不变）
+email:<normalized email>       邮箱 → accountId 索引（可选，唯一）
+identity:<provider>:<subject>  第三方身份 → accountId 索引
+```
+
+登录解析顺序：
+
+1. `identity:<provider>:<subject>` 命中 → 登录对应账户；
+2. 未命中且 Provider 返回**已验证邮箱**，`email:<email>` 命中 → 自动绑定到该账户；
+3. 都不命中 → 新建账户（登录即注册）。
+
+合并规则：存活账户保留自己的 `sub`；被合并账户的 identities、邮箱（存活账户没有邮箱时）、密码（存活账户没有密码时）和已记住的 Consent 移到存活账户；被合并账户的会话、授权码、刷新令牌和账户记录会被删除。下游资源服务器本地会话里缓存的旧 `sub` 无法被立即改写，会在令牌过期或刷新失败后随重新登录切换。
+
+旧版本以 `user:<email>` 存储的账户会在首次按邮箱查询或列出用户时自动迁移到 `user:<accountId>` + `email:` 索引，`id` / `sub` 保持不变。
 
 ## 已知边界
 
 - **KV 是最终一致的**。授权码 5 分钟有效、签发后通常紧接着在同一边缘换取，个人使用足够。若要求跨全球严格的一次性原子消费，应把授权码/刷新令牌迁到 Durable Objects。
 - 通过 JWKS 在本地验签看不到撤销名单。需要即时撤销能力时，请使用 `/internal/validate`（示例 SDK 默认如此）。
 - 全局退出只清除 SSO 会话，不会远程清除各业务 Worker 已建立的本地会话；它们会随过期或各自退出而失效。
-- 管理端没有网页 UI，只有 Bearer Token 保护的 JSON API 与 CLI；也没有开放注册、找回密码、MFA。密码重置由管理员执行。
+- 管理端没有网页 UI，只有 Bearer Token 保护的 JSON API 与 CLI；没有找回密码与 MFA。密码重置由管理员执行。
+- 第三方登录即注册：启用任一 Provider 后，任何拥有该平台账号的人都能创建 SSO 账户。若只想允许特定用户，请只启用受控 Provider，或后续在解析逻辑中加入邮箱/身份白名单；`trusted` 客户端会自动授权，需确认哪些应用可以这样信任所有已注册用户。
+- 第三方登录依赖 KV 的最终一致性，同一已验证邮箱并发首次注册可能产生重复账户（个人规模可接受）；遇到时可在账户中心显式合并。
 - PBKDF2 在登录时会消耗几十毫秒 CPU。免费 Workers 计划的 10ms CPU 限制可能不够；建议使用 Workers Paid 计划。
 - 未实现 RP-Initiated Logout、动态客户端注册、JARM、PAR 等扩展。
 - 签发密钥为单密钥，没有多密钥重叠轮换；轮换后旧访问令牌会在最长 15 分钟内失效。
@@ -185,6 +256,7 @@ npm run test:e2e
 | `npm run dev:init` | 生成本地 `.dev.vars`（已有文件不覆盖） |
 | `npm run dev:auth` | 本地启动认证中心（8789） |
 | `npm run dev:seed` | 创建本地用户与 blog 客户端 |
+| `npm run dev:reset` | 删除本地测试账户与测试客户端（保留 seed 管理员和 blog 客户端） |
 | `npm run dev:blog` | 本地启动博客（8790） |
 | `npm run test:e2e` | 50+ 项本地端到端检查 |
 | `npm run gen-keys` | 生成生产用 ES256 私钥与随机密钥 |

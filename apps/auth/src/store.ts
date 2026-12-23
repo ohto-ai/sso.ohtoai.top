@@ -3,19 +3,37 @@ import {
   AUTH_REQUEST_TTL_SECONDS,
   CONSENT_TTL_SECONDS,
   LOGIN_ATTEMPT_WINDOW_SECONDS,
+  MERGE_REQUEST_TTL_SECONDS,
+  OAUTH_STATE_TTL_SECONDS,
   REFRESH_TOKEN_TTL_SECONDS,
   SESSION_TTL_SECONDS,
+  type ProviderId,
 } from "./config";
 import { randomToken, sha256Hex } from "./crypto";
 import type { Env } from "./env";
 
 export interface UserRecord {
   id: string;
-  email: string;
+  email?: string;
+  emailVerified?: boolean;
   name: string;
-  passwordHash: string;
+  passwordHash?: string;
   createdAt: number;
   updatedAt: number;
+  mergedFrom?: Array<{ id: string; email?: string; mergedAt: number }>;
+}
+
+export interface IdentityRecord {
+  provider: ProviderId;
+  subject: string;
+  userId: string;
+  email?: string;
+  emailVerified?: boolean;
+  name?: string;
+  avatarUrl?: string;
+  linkedAt: number;
+  lastLoginAt?: number;
+  linkedBy: "registration" | "email" | "manual";
 }
 
 export interface ClientRecord {
@@ -32,9 +50,9 @@ export interface ClientRecord {
 
 export interface SessionRecord {
   userId: string;
-  email: string;
+  email?: string;
   name: string;
-  /** Epoch seconds of the actual password login. */
+  /** Epoch seconds of the actual password or provider login. */
   authTime: number;
   /** Absolute SSO session expiry (epoch seconds). */
   expiresAt?: number;
@@ -87,6 +105,33 @@ export interface ConsentRecord {
   createdAt: number;
 }
 
+export interface OAuthStateRecord {
+  provider: ProviderId;
+  mode: "login" | "link";
+  returnTo: string;
+  userId?: string;
+  /** sha256 of the SSO session token that started a link flow. */
+  sessionHash?: string;
+  nonce?: string;
+  codeVerifier?: string;
+  createdAt: number;
+}
+
+export interface MergeRequestRecord {
+  fromUserId: string;
+  toUserId: string;
+  provider?: ProviderId;
+  subject?: string;
+  createdAt: number;
+}
+
+export interface MergeResult {
+  fromUserId: string;
+  toUserId: string;
+  movedIdentities: number;
+  movedConsents: number;
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
@@ -136,36 +181,421 @@ async function listKeys(
 }
 
 // ---------------------------------------------------------------------------
-// Users
+// Users (accounts)
+//
+// Canonical layout:
+//   user:<accountId>                 -> UserRecord (accountId is the OIDC sub)
+//   email:<normalized email>         -> accountId (optional, unique index)
+//   identity:<provider>:<subject>    -> IdentityRecord
+//
+// Older deployments keyed accounts as user:<email>. Those records are
+// migrated lazily on first read (getUserByEmail / listUsers).
 // ---------------------------------------------------------------------------
 
-function userKey(email: string): string {
+function userKeyById(id: string): string {
+  return `user:${id}`;
+}
+
+function emailIndexKey(email: string): string {
+  return `email:${normalizeEmail(email)}`;
+}
+
+function legacyUserKey(email: string): string {
   return `user:${normalizeEmail(email)}`;
 }
 
-export function userKeyForEmail(email: string): string {
-  return userKey(email);
+function normalizeUser(user: UserRecord): UserRecord {
+  const email = user.email ? normalizeEmail(user.email) : undefined;
+  const normalized: UserRecord = {
+    ...user,
+    name: user.name || email || "用户",
+  };
+  if (email) {
+    normalized.email = email;
+    normalized.emailVerified = user.emailVerified ?? true;
+  } else {
+    delete normalized.email;
+    normalized.emailVerified = false;
+  }
+  return normalized;
+}
+
+export async function getUserById(
+  env: Env,
+  id: string,
+): Promise<UserRecord | null> {
+  if (!id || id.length > 200 || id.includes("@")) return null;
+  const user = await getJson<UserRecord>(env, userKeyById(id));
+  return user && user.id === id ? normalizeUser(user) : null;
 }
 
 export async function getUserByEmail(
   env: Env,
   email: string,
 ): Promise<UserRecord | null> {
-  return getJson<UserRecord>(env, userKey(email));
+  const normalized = normalizeEmail(email);
+  if (!normalized) return null;
+
+  const ownerId = await env.OAUTH_KV.get(emailIndexKey(normalized));
+  if (ownerId) {
+    const user = await getUserById(env, ownerId);
+    if (user) return user;
+  }
+
+  // Legacy layout: the account record itself lived at user:<email>.
+  const legacy = await getJson<UserRecord>(env, legacyUserKey(normalized));
+  if (
+    legacy &&
+    legacy.id &&
+    legacy.email &&
+    normalizeEmail(legacy.email) === normalized
+  ) {
+    const migrated = normalizeUser(legacy);
+    await env.OAUTH_KV.put(
+      userKeyById(migrated.id),
+      JSON.stringify(migrated),
+    );
+    await env.OAUTH_KV.put(emailIndexKey(normalized), migrated.id);
+    await env.OAUTH_KV.delete(legacyUserKey(normalized));
+    return migrated;
+  }
+  return null;
 }
 
-export async function putUser(env: Env, user: UserRecord): Promise<void> {
-  await putJson(env, userKey(user.email), user);
+export async function putUser(
+  env: Env,
+  user: UserRecord,
+  previousEmail?: string | null,
+): Promise<UserRecord> {
+  const record = normalizeUser(user);
+  await env.OAUTH_KV.put(userKeyById(record.id), JSON.stringify(record));
+
+  const oldEmail = previousEmail ? normalizeEmail(previousEmail) : undefined;
+  const newEmail = record.email;
+  if (oldEmail && oldEmail !== newEmail) {
+    const key = emailIndexKey(oldEmail);
+    if ((await env.OAUTH_KV.get(key)) === record.id) {
+      await env.OAUTH_KV.delete(key);
+    }
+  }
+  if (newEmail) {
+    await env.OAUTH_KV.put(emailIndexKey(newEmail), record.id);
+  }
+  return record;
+}
+
+export async function deleteUserRecord(
+  env: Env,
+  user: UserRecord,
+): Promise<void> {
+  await env.OAUTH_KV.delete(userKeyById(user.id));
+  if (user.email) {
+    const key = emailIndexKey(user.email);
+    if ((await env.OAUTH_KV.get(key)) === user.id) {
+      await env.OAUTH_KV.delete(key);
+    }
+  }
+}
+
+export async function deleteAccount(
+  env: Env,
+  userId: string,
+): Promise<boolean> {
+  const user = await getUserById(env, userId);
+  if (!user) return false;
+
+  const identityKeys = await listKeys(env, "identity:");
+  const consentKeys = await listKeys(env, "consent:");
+  const consentPrefix = `consent:${userId}:`;
+  const mergeRequestKeys = await listKeys(env, "merge_req:");
+
+  await Promise.all([
+    ...identityKeys.map(async (key) => {
+      const record = await getJson<IdentityRecord>(env, key);
+      if (record?.userId === userId) await env.OAUTH_KV.delete(key);
+    }),
+    ...consentKeys
+      .filter((key) => key.startsWith(consentPrefix))
+      .map((key) => env.OAUTH_KV.delete(key)),
+    ...mergeRequestKeys.map(async (key) => {
+      const record = await getJson<MergeRequestRecord>(env, key);
+      if (record?.fromUserId === userId || record?.toUserId === userId) {
+        await env.OAUTH_KV.delete(key);
+      }
+    }),
+    deleteSessionsForUser(env, userId),
+    deleteRefreshTokensForUser(env, userId),
+    deleteAuthCodesForUser(env, userId),
+    deleteAuthRequestsForUser(env, userId),
+  ]);
+  await deleteUserRecord(env, user);
+  return true;
 }
 
 export async function listUsers(env: Env): Promise<UserRecord[]> {
   const keys = await listKeys(env, "user:");
-  const users = await Promise.all(
-    keys.map((key) => getJson<UserRecord>(env, key)),
+  const seen = new Map<string, UserRecord>();
+  for (const key of keys) {
+    const record = await getJson<UserRecord>(env, key);
+    if (!record || !record.id) continue;
+    const canonicalKey = userKeyById(record.id);
+    if (key !== canonicalKey) {
+      const email = record.email ? normalizeEmail(record.email) : "";
+      if (email && key === legacyUserKey(email)) {
+        // Legacy email-keyed account: migrate it to the canonical layout.
+        const migrated = normalizeUser(record);
+        await env.OAUTH_KV.put(canonicalKey, JSON.stringify(migrated));
+        const indexKey = emailIndexKey(email);
+        if (!(await env.OAUTH_KV.get(indexKey))) {
+          await env.OAUTH_KV.put(indexKey, migrated.id);
+        }
+        await env.OAUTH_KV.delete(key);
+        seen.set(migrated.id, migrated);
+        continue;
+      }
+      // Unknown stray key: still expose the account once.
+      if (!seen.has(record.id)) seen.set(record.id, normalizeUser(record));
+      continue;
+    }
+    seen.set(record.id, normalizeUser(record));
+  }
+  return [...seen.values()].sort((a, b) => a.createdAt - b.createdAt);
+}
+
+// ---------------------------------------------------------------------------
+// Third-party identities
+// ---------------------------------------------------------------------------
+
+function identityKey(provider: ProviderId, subject: string): string {
+  return `identity:${provider}:${subject}`;
+}
+
+export async function getIdentity(
+  env: Env,
+  provider: ProviderId,
+  subject: string,
+): Promise<IdentityRecord | null> {
+  if (!subject || subject.length > 300) return null;
+  return getJson<IdentityRecord>(env, identityKey(provider, subject));
+}
+
+export async function putIdentity(
+  env: Env,
+  identity: IdentityRecord,
+): Promise<void> {
+  await putJson(env, identityKey(identity.provider, identity.subject), identity);
+}
+
+export async function deleteIdentity(
+  env: Env,
+  provider: ProviderId,
+  subject: string,
+): Promise<void> {
+  await env.OAUTH_KV.delete(identityKey(provider, subject));
+}
+
+export async function listIdentitiesForUser(
+  env: Env,
+  userId: string,
+): Promise<IdentityRecord[]> {
+  const keys = await listKeys(env, "identity:");
+  const records = await Promise.all(
+    keys.map((key) => getJson<IdentityRecord>(env, key)),
   );
-  return users
-    .filter((user): user is UserRecord => Boolean(user))
-    .sort((a, b) => a.createdAt - b.createdAt);
+  return records
+    .filter(
+      (record): record is IdentityRecord =>
+        record !== null && record.userId === userId,
+    )
+    .sort((a, b) => a.linkedAt - b.linkedAt);
+}
+
+// ---------------------------------------------------------------------------
+// OAuth state (third-party login / account linking)
+// ---------------------------------------------------------------------------
+
+export async function putOAuthState(
+  env: Env,
+  state: string,
+  record: OAuthStateRecord,
+): Promise<void> {
+  await putJson(
+    env,
+    `oauth_state:${state}`,
+    record,
+    OAUTH_STATE_TTL_SECONDS,
+  );
+}
+
+export async function takeOAuthState(
+  env: Env,
+  state: string,
+): Promise<OAuthStateRecord | null> {
+  const key = `oauth_state:${state}`;
+  const record = await getJson<OAuthStateRecord>(env, key);
+  if (record) await env.OAUTH_KV.delete(key);
+  return record;
+}
+
+// ---------------------------------------------------------------------------
+// Pending account merges
+// ---------------------------------------------------------------------------
+
+export async function putMergeRequest(
+  env: Env,
+  record: MergeRequestRecord,
+): Promise<string> {
+  const token = randomToken(24);
+  await putJson(
+    env,
+    `merge_req:${token}`,
+    record,
+    MERGE_REQUEST_TTL_SECONDS,
+  );
+  return token;
+}
+
+export async function takeMergeRequest(
+  env: Env,
+  token: string,
+): Promise<MergeRequestRecord | null> {
+  const key = `merge_req:${token}`;
+  const record = await getJson<MergeRequestRecord>(env, key);
+  if (record) await env.OAUTH_KV.delete(key);
+  return record;
+}
+
+// ---------------------------------------------------------------------------
+// Account merge
+// ---------------------------------------------------------------------------
+
+export async function deleteAuthCodesForUser(
+  env: Env,
+  userId: string,
+): Promise<void> {
+  const keys = await listKeys(env, "code:");
+  await Promise.all(
+    keys.map(async (key) => {
+      const record = await getJson<AuthCodeRecord>(env, key);
+      if (record?.sub === userId) {
+        await env.OAUTH_KV.delete(key);
+      }
+    }),
+  );
+}
+
+export async function deleteAuthRequestsForUser(
+  env: Env,
+  userId: string,
+): Promise<void> {
+  const keys = await listKeys(env, "authreq:");
+  await Promise.all(
+    keys.map(async (key) => {
+      const record = await getJson<AuthRequestRecord>(env, key);
+      if (record?.userId === userId) {
+        await env.OAUTH_KV.delete(key);
+      }
+    }),
+  );
+}
+
+/**
+ * Fold `fromUserId` into `toUserId`.
+ *
+ * The surviving account keeps its id (and therefore its OIDC sub). Identities,
+ * email, password (only when the survivor has none) and remembered consents
+ * move to the survivor; the old account's sessions, refresh tokens, pending
+ * authorization codes/requests and the account record itself are removed.
+ */
+export async function mergeAccounts(
+  env: Env,
+  fromUserId: string,
+  toUserId: string,
+): Promise<MergeResult | null> {
+  if (!fromUserId || !toUserId || fromUserId === toUserId) return null;
+  const [from, to] = await Promise.all([
+    getUserById(env, fromUserId),
+    getUserById(env, toUserId),
+  ]);
+  if (!from || !to) return null;
+
+  const now = Math.floor(Date.now() / 1000);
+
+  // Pick the survivor's email: keep its own if present, otherwise adopt the
+  // merged account's email so the user does not lose their email login.
+  const adoptedEmail = !to.email && from.email ? from.email : undefined;
+  const survivor: UserRecord = {
+    ...to,
+    email: to.email ?? adoptedEmail,
+    emailVerified: to.email
+      ? Boolean(to.emailVerified ?? true)
+      : Boolean(from.emailVerified ?? false),
+    passwordHash: to.passwordHash || from.passwordHash,
+    name: to.name || from.name,
+    updatedAt: now,
+    mergedFrom: [
+      ...(to.mergedFrom ?? []),
+      {
+        id: from.id,
+        ...(from.email ? { email: from.email } : {}),
+        mergedAt: now,
+      },
+    ],
+  };
+
+  await putUser(env, survivor, to.email);
+
+  // Release the merged account's email index unless the survivor adopted it.
+  if (from.email && normalizeEmail(from.email) !== survivor.email) {
+    const oldKey = emailIndexKey(from.email);
+    if ((await env.OAUTH_KV.get(oldKey)) === from.id) {
+      await env.OAUTH_KV.delete(oldKey);
+    }
+  }
+
+  const identityKeys = await listKeys(env, "identity:");
+  let movedIdentities = 0;
+  await Promise.all(
+    identityKeys.map(async (key) => {
+      const record = await getJson<IdentityRecord>(env, key);
+      if (record?.userId === fromUserId) {
+        await putJson(env, key, { ...record, userId: toUserId });
+        movedIdentities += 1;
+      }
+    }),
+  );
+
+  const consentKeys = await listKeys(env, "consent:");
+  let movedConsents = 0;
+  const fromConsentPrefix = `consent:${fromUserId}:`;
+  for (const key of consentKeys) {
+    if (!key.startsWith(fromConsentPrefix)) continue;
+    const clientId = key.slice(fromConsentPrefix.length);
+    const record = await getJson<ConsentRecord>(env, key);
+    if (record) {
+      const targetKey = consentKey(toUserId, clientId);
+      const existing = await getJson<ConsentRecord>(env, targetKey);
+      const merged: ConsentRecord = {
+        scopes: Array.from(
+          new Set([...(existing?.scopes ?? []), ...record.scopes]),
+        ),
+        createdAt: existing?.createdAt ?? record.createdAt,
+      };
+      await putJson(env, targetKey, merged, CONSENT_TTL_SECONDS);
+      movedConsents += 1;
+    }
+    await env.OAUTH_KV.delete(key);
+  }
+
+  await Promise.all([
+    deleteSessionsForUser(env, fromUserId),
+    deleteRefreshTokensForUser(env, fromUserId),
+    deleteAuthCodesForUser(env, fromUserId),
+    deleteAuthRequestsForUser(env, fromUserId),
+  ]);
+  await deleteUserRecord(env, from);
+
+  return { fromUserId, toUserId, movedIdentities, movedConsents };
 }
 
 // ---------------------------------------------------------------------------

@@ -12,6 +12,23 @@ export const LOGIN_ATTEMPT_LIMIT = 10;
 
 export const SESSION_COOKIE_NAME = "sso_session";
 export const CSRF_COOKIE_NAME = "sso_csrf";
+export const OAUTH_STATE_COOKIE_NAME = "sso_oauth_state";
+export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
+export const MERGE_REQUEST_TTL_SECONDS = 10 * 60;
+
+export type ProviderId = "github" | "google" | "qq";
+
+export const PROVIDER_IDS: ProviderId[] = ["github", "google", "qq"];
+
+export const PROVIDER_NAMES: Record<ProviderId, string> = {
+  github: "GitHub",
+  google: "Google",
+  qq: "QQ",
+};
+
+export function isProviderId(value: string): value is ProviderId {
+  return value === "github" || value === "google" || value === "qq";
+}
 
 export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   openid: "确认你的身份",

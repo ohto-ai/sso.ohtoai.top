@@ -1,4 +1,9 @@
-import { SCOPE_DESCRIPTIONS } from "./config";
+import {
+  PROVIDER_IDS,
+  PROVIDER_NAMES,
+  SCOPE_DESCRIPTIONS,
+  type ProviderId,
+} from "./config";
 import { escapeHtml, formatTimestamp } from "./http";
 import { gravatarUrl } from "@ohtoai/sso-client";
 
@@ -110,6 +115,38 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in sr
 .btn-danger {
   color: #fff; background: #b42318;
 }
+.provider-list { display: grid; gap: 10px; }
+.provider-list form { margin: 0; }
+.provider-list .btn-secondary { margin-top: 0; }
+.cred-list { display: grid; gap: 8px; margin: 0 0 20px; }
+.cred {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px;
+  background: var(--panel-soft);
+}
+.cred-main { min-width: 0; }
+.cred-name { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.cred-meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.cred-actions { flex: none; display: flex; align-items: center; gap: 8px; }
+.tag {
+  display: inline-flex; align-items: center; padding: 3px 8px;
+  border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  font-size: 11px; font-weight: 700;
+}
+.btn-link {
+  background: none; border: 0; padding: 0; color: var(--accent);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.btn-link:hover { text-decoration: underline; }
+.notice {
+  margin: 0 0 18px; padding: 11px 13px; border-radius: 10px;
+  background: var(--accent-soft); border: 1px solid var(--line);
+  color: var(--text); font-size: 13.5px;
+}
+.merge-box { margin: 0 0 6px; }
+.merge-box summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600; }
+.merge-box[open] summary { margin-bottom: 12px; }
+.merge-help { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
 .alert {
   margin: 0 0 18px; padding: 11px 13px; border-radius: 10px;
   background: var(--danger-bg); border: 1px solid var(--danger-line);
@@ -230,7 +267,7 @@ function brand(): string {
 </div>`;
 }
 
-function avatar(name: string, email: string): string {
+function avatar(name: string, email?: string): string {
   const url = gravatarUrl(email, 96);
   const label = escapeHtml(name || email || "用户");
   return url
@@ -243,6 +280,11 @@ function errorBlock(message?: string): string {
   return `<div class="alert" role="alert">${escapeHtml(message)}</div>`;
 }
 
+export interface ProviderButton {
+  id: string;
+  name: string;
+}
+
 export interface LoginPageOptions {
   csrf: string;
   returnTo: string;
@@ -250,12 +292,37 @@ export interface LoginPageOptions {
   email?: string;
   error?: string;
   issuer?: string;
+  providers?: ProviderButton[];
+  mockEnabled?: boolean;
 }
 
 export function loginPage(options: LoginPageOptions): string {
   const title = options.clientName
     ? `登录以继续访问 ${options.clientName}`
     : "登录到 ohtoai SSO";
+  const returnToParam = encodeURIComponent(options.returnTo);
+  const providerLinks = (options.providers ?? [])
+    .map(
+      (provider) =>
+        `<a class="btn btn-secondary" href="/auth/${escapeHtml(encodeURIComponent(provider.id))}/start?return_to=${escapeHtml(returnToParam)}">使用 ${escapeHtml(provider.name)} 登录</a>`,
+    )
+    .join("");
+  const providerSection = providerLinks
+    ? `<div class="divider"></div>
+  <p class="section-label">或使用第三方账号登录</p>
+  <div class="provider-list">${providerLinks}</div>`
+    : "";
+  const mockLinks = options.mockEnabled
+    ? PROVIDER_IDS.map(
+        (id) =>
+          `<a class="btn btn-secondary" href="/auth/mock/start?provider=${id}&return_to=${escapeHtml(returnToParam)}">本地模拟 ${escapeHtml(PROVIDER_NAMES[id])} 登录</a>`,
+      ).join("")
+    : "";
+  const mockSection = mockLinks
+    ? `<div class="divider"></div>
+  <p class="section-label">本地开发 · 模拟第三方登录</p>
+  <div class="provider-list">${mockLinks}</div>`
+    : "";
   const body = `<main class="card">
   ${brand()}
   <h1>${escapeHtml(title)}</h1>
@@ -276,7 +343,9 @@ export function loginPage(options: LoginPageOptions): string {
     </div>
     <button class="btn btn-primary" type="submit">登录</button>
   </form>
-  <p class="hint">仅限管理员授权的账户使用。请勿在公共设备上保存密码。</p>
+  ${providerSection}
+  ${mockSection}
+  <p class="hint">首次使用第三方登录会自动创建账户；登录后可在账户中心绑定多种登录方式。</p>
 </main>`;
   return layout({
     title: "登录",
@@ -406,6 +475,14 @@ export function homePage(options: HomePageOptions): string {
   return layout({ title: "首页", body, issuer: options.issuer });
 }
 
+export interface AccountIdentityView {
+  provider: string;
+  providerName: string;
+  subject: string;
+  label: string;
+  meta: string;
+}
+
 export interface AccountPageOptions {
   issuer: string;
   loggedIn: boolean;
@@ -415,6 +492,12 @@ export interface AccountPageOptions {
   name?: string;
   authTime?: number;
   createdAt?: number;
+  hasPassword?: boolean;
+  identities?: AccountIdentityView[];
+  providers?: ProviderButton[];
+  boundProviders?: string[];
+  mockEnabled?: boolean;
+  notice?: string;
 }
 
 export function accountPage(options: AccountPageOptions): string {
@@ -429,25 +512,119 @@ export function accountPage(options: AccountPageOptions): string {
     return layout({ title: "账户中心", body, issuer: options.issuer });
   }
 
+  const csrf = options.csrf || "";
+  const identities = options.identities ?? [];
+  const hasPassword = Boolean(options.hasPassword);
+  const boundProviders = new Set(options.boundProviders ?? []);
+  const canUnlink = identities.length + (hasPassword ? 1 : 0) > 1;
+
+  const identityRows = identities
+    .map(
+      (identity) => `<div class="cred">
+      <div class="cred-main">
+        <div class="cred-name">${escapeHtml(identity.providerName)} · ${escapeHtml(identity.label)}</div>
+        <div class="cred-meta">${escapeHtml(identity.meta)}</div>
+      </div>
+      <div class="cred-actions">
+        ${
+          canUnlink
+            ? `<form method="post" action="/account/unlink">
+          <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+          <input type="hidden" name="provider" value="${escapeHtml(identity.provider)}">
+          <input type="hidden" name="subject" value="${escapeHtml(identity.subject)}">
+          <button class="btn-link" type="submit">解绑</button>
+        </form>`
+            : ""
+        }
+      </div>
+    </div>`,
+    )
+    .join("");
+
+  const bindForms = (options.providers ?? [])
+    .filter((provider) => !boundProviders.has(provider.id))
+    .map(
+      (provider) => `<form method="post" action="/account/link/${escapeHtml(encodeURIComponent(provider.id))}">
+        <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+        <button class="btn btn-secondary" type="submit">绑定 ${escapeHtml(provider.name)}</button>
+      </form>`,
+    )
+    .join("");
+  const mockBindForms = options.mockEnabled
+    ? PROVIDER_IDS.filter((id) => !boundProviders.has(id))
+        .map(
+          (id) => `<form method="post" action="/account/link/mock">
+        <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+        <input type="hidden" name="provider" value="${id}">
+        <button class="btn btn-secondary" type="submit">模拟绑定 ${escapeHtml(PROVIDER_NAMES[id])}</button>
+      </form>`,
+        )
+        .join("")
+    : "";
+  const bindSection =
+    bindForms || mockBindForms
+      ? `<p class="section-label">${bindForms ? "绑定新的登录方式" : "本地开发 · 模拟绑定"}</p>
+  ${bindForms ? `<div class="provider-list">${bindForms}</div>` : ""}
+  ${
+    mockBindForms
+      ? `${bindForms ? `<p class="section-label" style="margin-top:16px">本地开发 · 模拟绑定</p>` : ""}<div class="provider-list">${mockBindForms}</div>`
+      : ""
+  }`
+      : "";
+
+  const notice = options.notice
+    ? `<div class="notice" role="status">${escapeHtml(options.notice)}</div>`
+    : "";
+
   const body = `<main class="card">
   ${brand()}
   <h1>账户中心</h1>
   <p class="lede">这是你的统一身份。退出后，下次访问任何应用都需要重新登录。</p>
+  ${notice}
   <div class="user">
-    ${avatar(options.name || "", options.email || "")}
+    ${avatar(options.name || "", options.email)}
     <div>
       <div class="user-name">${escapeHtml(options.name || options.email || "")}</div>
-      <div class="user-email">${escapeHtml(options.email || "")}</div>
+      <div class="user-email">${escapeHtml(options.email || "未绑定邮箱")}</div>
     </div>
   </div>
   <div class="kv">
     <div class="kv-row"><div class="kv-key">用户 ID</div><div class="kv-val">${escapeHtml(options.userId || "")}</div></div>
     <div class="kv-row"><div class="kv-key">本次登录</div><div class="kv-val">${options.authTime ? escapeHtml(formatTimestamp(options.authTime)) : "—"}</div></div>
-    <div class="kv-row"><div class="kv-key">会话创建</div><div class="kv-val">${options.createdAt ? escapeHtml(formatTimestamp(options.createdAt)) : "—"}</div></div>
+    <div class="kv-row"><div class="kv-key">创建时间</div><div class="kv-val">${options.createdAt ? escapeHtml(formatTimestamp(options.createdAt)) : "—"}</div></div>
   </div>
+  <p class="section-label">登录方式</p>
+  <div class="cred-list">
+    <div class="cred">
+      <div class="cred-main">
+        <div class="cred-name">邮箱密码</div>
+        <div class="cred-meta">${escapeHtml(options.email || "未绑定邮箱")} · ${hasPassword ? "已设置" : "未设置"}</div>
+      </div>
+      <div class="cred-actions"><span class="tag">${hasPassword ? "已启用" : "未设置"}</span></div>
+    </div>
+    ${identityRows}
+  </div>
+  ${bindSection}
+  <hr class="divider">
+  <details class="merge-box">
+    <summary>合并另一个账户</summary>
+    <p class="merge-help">如果之前用不同登录方式重复注册了账户，可以把另一个账户合并到当前账户：保留当前账户的用户 ID，移动对方的登录方式和授权，并撤销对方的会话。需要输入对方账户的邮箱和密码；若对方账户只有第三方登录，请直接绑定同一个第三方账号，系统会提示合并。</p>
+    <form method="post" action="/account/merge">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <div class="field">
+        <label for="merge-email">对方账户邮箱</label>
+        <input id="merge-email" name="email" type="email" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label for="merge-password">对方账户密码</label>
+        <input id="merge-password" name="password" type="password" autocomplete="off" required>
+      </div>
+      <button class="btn btn-secondary" type="submit">合并到当前账户</button>
+    </form>
+  </details>
   <hr class="divider">
   <form method="post" action="/logout">
-    <input type="hidden" name="csrf" value="${escapeHtml(options.csrf || "")}">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <button class="btn btn-danger" type="submit">退出 SSO 登录</button>
   </form>
   <p class="hint">退出 SSO 不会自动清除各应用自己保存的会话，它们会在过期或主动退出后失效。</p>
@@ -455,9 +632,92 @@ export function accountPage(options: AccountPageOptions): string {
   return layout({ title: "账户中心", body, issuer: options.issuer });
 }
 
+export interface MergeConfirmPageOptions {
+  csrf: string;
+  token: string;
+  fromLabel: string;
+  fromEmail?: string;
+  providerName: string;
+  issuer?: string;
+}
+
+export function mergeConfirmPage(options: MergeConfirmPageOptions): string {
+  const fromDetail = options.fromEmail
+    ? `${escapeHtml(options.fromLabel)}（${escapeHtml(options.fromEmail)}）`
+    : escapeHtml(options.fromLabel);
+  const body = `<main class="card">
+  ${brand()}
+  <h1>合并账户？</h1>
+  <p class="lede">你刚刚验证的 <strong>${escapeHtml(options.providerName)}</strong> 账号已绑定到另一个 SSO 账户 ${fromDetail}。</p>
+  <div class="alert" role="alert">合并后，该账户的登录方式和已记住的授权会并入当前账户，原账户会被删除，原账户的会话、授权码和刷新令牌立即失效。此操作不可撤销。</div>
+  <form method="post" action="/account/merge/confirm">
+    <input type="hidden" name="csrf" value="${escapeHtml(options.csrf)}">
+    <input type="hidden" name="token" value="${escapeHtml(options.token)}">
+    <div class="actions">
+      <button class="btn btn-danger" type="submit" name="decision" value="approve">合并到当前账户</button>
+      <button class="btn btn-secondary" type="submit" name="decision" value="deny">取消</button>
+    </div>
+  </form>
+</main>`;
+  return layout({ title: "合并账户", body, issuer: options.issuer });
+}
+
+export interface MockLoginPageOptions {
+  csrf: string;
+  provider: ProviderId;
+  providerName: string;
+  returnTo: string;
+  mode: "login" | "link";
+  error?: string;
+  issuer?: string;
+}
+
+export function mockLoginPage(options: MockLoginPageOptions): string {
+  const defaultEmail =
+    options.provider === "qq" ? "" : "alice@example.com";
+  const defaultName =
+    options.provider === "qq"
+      ? "QQ 用户"
+      : `Alice (${options.providerName})`;
+  const emailField =
+    options.provider === "qq"
+      ? `<div class="redirect-note">QQ 登录不提供邮箱，账户可以先不绑定邮箱。</div>`
+      : `<div class="field">
+      <label for="mock-email">模拟邮箱（可选，视为已验证）</label>
+      <input id="mock-email" name="email" type="email" inputmode="email"
+        placeholder="alice@example.com" value="${escapeHtml(defaultEmail)}">
+    </div>`;
+  const body = `<main class="card">
+  ${brand()}
+  <div class="pill">本地开发 · 模拟 ${escapeHtml(options.providerName)}</div>
+  <h1 style="margin-top:14px">模拟 ${escapeHtml(options.providerName)} 登录</h1>
+  <p class="lede">${
+    options.mode === "link"
+      ? `将以当前 SSO 账户绑定一个模拟的 ${escapeHtml(options.providerName)} 身份。`
+      : "此页面仅在本地开发环境可用，用于测试第三方登录、自动绑定和账户合并。"
+  }</p>
+  ${errorBlock(options.error)}
+  <form method="post" action="/auth/mock/login">
+    <input type="hidden" name="csrf" value="${escapeHtml(options.csrf)}">
+    <input type="hidden" name="provider" value="${escapeHtml(options.provider)}">
+    <input type="hidden" name="mode" value="${escapeHtml(options.mode)}">
+    <input type="hidden" name="return_to" value="${escapeHtml(options.returnTo)}">
+    ${emailField}
+    <div class="field">
+      <label for="mock-name">显示名称</label>
+      <input id="mock-name" name="name" type="text" autocomplete="off"
+        value="${escapeHtml(defaultName)}" required>
+    </div>
+    <button class="btn btn-primary" type="submit">继续</button>
+  </form>
+  <p class="hint">相同 Provider + 相同邮箱/名称会得到同一个模拟身份。</p>
+</main>`;
+  return layout({ title: "模拟登录", body, issuer: options.issuer });
+}
+
 export interface LogoutPageOptions {
   csrf: string;
-  email: string;
+  email?: string;
   issuer: string;
 }
 
@@ -465,7 +725,7 @@ export function logoutPage(options: LogoutPageOptions): string {
   const body = `<main class="card">
   ${brand()}
   <h1>退出 SSO 登录？</h1>
-  <p class="lede">当前账户为 <strong>${escapeHtml(options.email)}</strong>。退出后，下次访问任何应用都需要重新输入密码。</p>
+  <p class="lede">当前账户为 <strong>${escapeHtml(options.email || "当前账户")}</strong>。退出后，下次访问任何应用都需要重新登录。</p>
   <form method="post" action="/logout">
     <input type="hidden" name="csrf" value="${escapeHtml(options.csrf)}">
     <div class="actions">

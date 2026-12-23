@@ -96,6 +96,36 @@ printf '%s' '<SIGNING_KEY_JWK_JSON>' | npx wrangler secret put SIGNING_KEY_JWK
 
 `SIGNING_KEY_JWK` 必须是 P-256 私钥，包含 `kty=EC`、`crv=P-256`、`d`、`x`、`y`、`kid`。`npm run gen-keys` 生成的值可直接使用；不要自己拼一个缺字段的 JWK。
 
+### 3.1 可选：配置第三方登录
+
+不配置任何第三方登录时，认证中心只提供邮箱密码登录。按需设置以下 Secret（成对出现才会启用对应 Provider）：
+
+```bash
+cd apps/auth
+npx wrangler secret put GITHUB_CLIENT_ID
+npx wrangler secret put GITHUB_CLIENT_SECRET
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler secret put QQ_APP_ID
+npx wrangler secret put QQ_APP_KEY
+```
+
+在各平台的开发者后台登记的回调地址：
+
+```text
+https://sso.ohtoai.top/auth/github/callback
+https://sso.ohtoai.top/auth/google/callback
+https://sso.ohtoai.top/auth/qq/callback
+```
+
+说明：
+
+- GitHub 需要 `read:user user:email` 权限，认证中心只采信已验证邮箱；
+- Google 走 OIDC，认证中心会校验 `id_token` 的签名、`aud`、`nonce` 和 `email_verified`；
+- QQ 互联不提供邮箱，首次 QQ 登录创建的账户没有邮箱，之后可在账户中心绑定其他登录方式；QQ 应用需审核通过并登记回调域名；
+- **不要在生产环境设置 `ENVIRONMENT=development`**，本地模拟登录仅在该值下启用；
+- 第三方登录即注册：启用 Provider 后，任何拥有该平台账号的用户都能创建 SSO 账户，请结合业务应用的授权策略使用。
+
 ## 4. 部署认证中心
 
 ```bash
