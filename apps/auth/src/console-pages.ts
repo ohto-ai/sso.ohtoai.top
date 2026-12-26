@@ -1,4 +1,5 @@
 import type { PermissionOption } from "./permissions";
+import { gravatarUrl } from "@ohtoai/sso-client";
 import {
   brand,
   layout,
@@ -24,6 +25,7 @@ interface ConsoleShellOptions {
   title: string;
   active: ConsoleTab;
   userName: string;
+  userEmail?: string;
   issuer?: string;
   notice?: string;
   error?: string;
@@ -45,6 +47,10 @@ function errorBlock(message?: string): string {
 function consoleShell(options: ConsoleShellOptions): string {
   const navItem = (tab: ConsoleTab, href: string, label: string) =>
     `<a href="${href}" class="${options.active === tab ? "active" : ""}">${label}</a>`;
+  const avatarUrl = gravatarUrl(options.userEmail, 64);
+  const avatar = avatarUrl
+    ? `<img class="console-avatar" src="${escapeHtml(avatarUrl)}" alt="" width="24" height="24" referrerpolicy="no-referrer">`
+    : `<span class="console-avatar console-avatar-fallback" aria-hidden="true">${escapeHtml((options.userName || "管").trim().charAt(0).toUpperCase())}</span>`;
   const body = `<main class="card console">
   ${brand()}
   <nav class="console-nav">
@@ -52,7 +58,10 @@ function consoleShell(options: ConsoleShellOptions): string {
     ${navItem("users", "/console/users", "用户")}
     ${navItem("clients", "/console/clients", "站点权限")}
     <span class="spacer"></span>
-    <span class="console-muted">${escapeHtml(options.userName)}</span>
+    <span class="console-user" title="${escapeHtml(options.userEmail || options.userName)}">
+      ${avatar}
+      <span class="console-muted">${escapeHtml(options.userName)}</span>
+    </span>
     <a href="/account">账户中心</a>
   </nav>
   ${noticeBlock(options.notice)}
@@ -74,6 +83,7 @@ export interface ConsoleGroupsPageOptions {
   issuer: string;
   csrf: string;
   userName: string;
+  userEmail?: string;
   groups: PermissionGroupRecord[];
   memberCounts: Record<string, number>;
   notice?: string;
@@ -134,6 +144,7 @@ export function consoleGroupsPage(options: ConsoleGroupsPageOptions): string {
     title: "权限组",
     active: "groups",
     userName: options.userName,
+    userEmail: options.userEmail,
     issuer: options.issuer,
     notice: options.notice,
     error: options.error,
@@ -145,6 +156,7 @@ export interface ConsoleGroupFormOptions {
   issuer: string;
   csrf: string;
   userName: string;
+  userEmail?: string;
   groupId?: string;
   name: string;
   description: string;
@@ -236,6 +248,7 @@ export function consoleGroupFormPage(
     title: options.isNew ? "新建权限组" : "编辑权限组",
     active: "groups",
     userName: options.userName,
+    userEmail: options.userEmail,
     issuer: options.issuer,
     error: options.error,
     body,
@@ -250,6 +263,7 @@ export interface ConsoleUsersPageOptions {
   issuer: string;
   csrf: string;
   userName: string;
+  userEmail?: string;
   users: UserRecord[];
   groups: PermissionGroupRecord[];
   query: string;
@@ -305,6 +319,7 @@ export function consoleUsersPage(options: ConsoleUsersPageOptions): string {
     title: "用户",
     active: "users",
     userName: options.userName,
+    userEmail: options.userEmail,
     issuer: options.issuer,
     notice: options.notice,
     error: options.error,
@@ -320,6 +335,7 @@ export interface ConsoleClientsPageOptions {
   issuer: string;
   csrf: string;
   userName: string;
+  userEmail?: string;
   clients: ClientRecord[];
   notice?: string;
   error?: string;
@@ -371,6 +387,7 @@ export function consoleClientsPage(
     title: "站点权限",
     active: "clients",
     userName: options.userName,
+    userEmail: options.userEmail,
     issuer: options.issuer,
     notice: options.notice,
     error: options.error,

@@ -107,6 +107,7 @@ consoleRoutes.get("/groups", async (c) => {
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       groups,
       memberCounts,
       notice: NOTICES[c.req.query("notice") || ""],
@@ -125,6 +126,7 @@ consoleRoutes.get("/groups/new", async (c) => {
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       name: "",
       description: "",
       parentIds: [],
@@ -166,6 +168,7 @@ consoleRoutes.post("/groups", async (c) => {
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       name: input.name,
       description: input.description,
       parentIds: input.parentIds,
@@ -206,6 +209,7 @@ consoleRoutes.get("/groups/:groupId/edit", async (c) => {
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       groupId: group.id,
       name: group.name,
       description: group.description || "",
@@ -265,6 +269,7 @@ consoleRoutes.post("/groups/:groupId", async (c) => {
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       groupId,
       name: input.name,
       description: input.description,
@@ -309,6 +314,7 @@ consoleRoutes.post("/groups/:groupId/delete", async (c) => {
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       groups,
       memberCounts,
       error: result.error,
@@ -342,6 +348,7 @@ consoleRoutes.get("/users", async (c) => {
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       users: filtered.slice(0, 200),
       groups,
       query,
@@ -386,6 +393,7 @@ consoleRoutes.get("/clients", async (c) => {
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       clients,
       notice: NOTICES[c.req.query("notice") || ""],
     }),
@@ -479,6 +487,7 @@ async function renderClientsWithError(
       issuer: getIssuerSafe(c),
       csrf,
       userName: consoleUserName(c),
+      userEmail: consoleUserEmail(c),
       clients,
       error: message,
     }),
@@ -510,6 +519,11 @@ function renderError(
 function consoleUserName(c: Context<AppEnv>): string {
   const user = c.get("consoleUser");
   return user?.name || user?.email || "管理员";
+}
+
+function consoleUserEmail(c: Context<AppEnv>): string {
+  const user = c.get("consoleUser");
+  return user?.email || "";
 }
 
 function getIssuerSafe(c: Context<AppEnv>): string {

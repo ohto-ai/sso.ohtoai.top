@@ -152,6 +152,8 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in sr
 .console-nav a { color: var(--muted); text-decoration: none; font-weight: 600; }
 .console-nav a.active, .console-nav a:hover { color: var(--accent); }
 .console-nav .spacer { flex: 1; }
+.console-user { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.console-avatar { width: 24px; height: 24px; flex: none; display: grid; place-items: center; object-fit: cover; border: 1px solid var(--line); background: var(--panel-soft); color: var(--muted); font-size: 11px; font-weight: 700; overflow: hidden; }
 .console-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .console-head h1 { margin: 0; }
 .console-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 0 0 18px; }
@@ -236,6 +238,8 @@ code.inline { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   .card { padding: 24px 20px; border-radius: 16px; }
   h1 { font-size: 21px; }
 }
+/* Unified style: square corners everywhere */
+*, *::before, *::after { border-radius: 0 !important; }
 `;
 
 interface LayoutOptions {
