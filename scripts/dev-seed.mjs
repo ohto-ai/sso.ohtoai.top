@@ -65,6 +65,7 @@ async function main() {
     email: userEmail,
     password: userPassword,
     name: userName,
+    group_id: "super-admin",
   });
   console.log(
     `User ${user.created ? "created" : "updated"}: ${userEmail} / ${userPassword}`,

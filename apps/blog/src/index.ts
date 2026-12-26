@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import {
   SsoClient,
+  hasPermission,
   normalizeReturnTo,
   type KVNamespaceLike,
   type SsoUser,
@@ -166,15 +167,28 @@ app.get("/api/public/posts", (c) =>
   }),
 );
 
-app.get("/admin", (c) =>
-  c.html(
+app.get("/admin", (c) => {
+  const required = `${c.env.OAUTH_CLIENT_ID}:admin:access`;
+  if (!hasPermission(c.get("user"), required)) {
+    return c.html(
+      messagePage({
+        title: "无权访问管理后台",
+        message: "当前账户没有访问管理后台的权限，请联系管理员分配权限组。",
+        code: "403",
+        backHref: "/",
+        backLabel: "返回首页",
+      }),
+      403,
+    );
+  }
+  return c.html(
     adminPage({
       user: c.get("user"),
       expiresAt: c.get("expiresAt"),
       posts,
     }),
-  ),
-);
+  );
+});
 
 app.get("/api/me", (c) =>
   c.json({

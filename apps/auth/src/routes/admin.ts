@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { SUPPORTED_SCOPES } from "../config";
+import {
+  DEFAULT_CLIENT_PERMISSIONS,
+  DEFAULT_GROUP_ID,
+  SUPPORTED_SCOPES,
+} from "../config";
 import {
   hashPassword,
   randomToken,
@@ -13,15 +17,26 @@ import {
   extractBearerToken,
 } from "../oauth";
 import {
+  createGroup,
+  deleteGroup,
+  parsePermissionDefinitions,
+  setUserGroup,
+  updateGroup,
+} from "../permissions";
+import {
   deleteAccount,
   deleteClient,
   deleteConsentsForClient,
   deleteRefreshTokensForClient,
   deleteRefreshTokensForUser,
   deleteSessionsForUser,
+  ensureBuiltinGroups,
   getClient,
+  getGroup,
   getUserByEmail,
+  getUserById,
   listClients,
+  listGroups,
   listUsers,
   mergeAccounts,
   normalizeEmail,
@@ -62,7 +77,12 @@ adminRoutes.get("/", (c) =>
       "GET /admin/users",
       "POST /admin/users",
       "DELETE /admin/users/:user_id",
+      "POST /admin/users/:user_id/group",
       "POST /admin/users/merge",
+      "GET /admin/groups",
+      "POST /admin/groups",
+      "PATCH /admin/groups/:group_id",
+      "DELETE /admin/groups/:group_id",
     ],
   }),
 );
@@ -139,6 +159,18 @@ adminRoutes.post("/clients", async (c) => {
     secretHash = await sha256Hex(clientSecret);
   }
 
+  const permissionsValue =
+    body.permissions === undefined
+      ? existing?.permissions ??
+        DEFAULT_CLIENT_PERMISSIONS.map((item) => ({ ...item }))
+      : parsePermissionDefinitions(body.permissions);
+  if (!permissionsValue) {
+    return badRequest(
+      c,
+      "permissions must be an array of { key: 'resource:action', name?, description? }",
+    );
+  }
+
   const now = Math.floor(Date.now() / 1000);
   const client: ClientRecord = {
     client_id: clientId,
@@ -148,6 +180,7 @@ adminRoutes.post("/clients", async (c) => {
     public: isPublic,
     trusted,
     secret_hash: secretHash,
+    permissions: permissionsValue,
     created_at: existing?.created_at ?? now,
     updated_at: now,
   };
@@ -184,10 +217,93 @@ adminRoutes.get("/users", async (c) => {
       name: user.name,
       email_verified: Boolean(user.emailVerified),
       has_password: Boolean(user.passwordHash),
+      group_id: user.groupId ?? DEFAULT_GROUP_ID,
       created_at: user.createdAt,
       updated_at: user.updatedAt,
     })),
   });
+});
+
+adminRoutes.post("/users/:userId/group", async (c) => {
+  const body = await readJson(c);
+  if (!body) return badRequest(c, "Body must be a JSON object");
+  const userId = c.req.param("userId");
+  const groupId = typeof body.group_id === "string" ? body.group_id.trim() : "";
+  if (!groupId) return badRequest(c, "group_id is required");
+  const result = await setUserGroup(c.env, userId, groupId);
+  if (!result.ok) {
+    return c.json(
+      { error: "invalid_request", message: result.error },
+      result.status as 400,
+    );
+  }
+  return c.json({
+    updated: true,
+    user: {
+      id: result.user.id,
+      email: result.user.email ?? null,
+      name: result.user.name,
+      group_id: result.user.groupId ?? DEFAULT_GROUP_ID,
+    },
+  });
+});
+
+adminRoutes.get("/groups", async (c) => {
+  const groups = await listGroups(c.env);
+  return c.json({ groups });
+});
+
+adminRoutes.post("/groups", async (c) => {
+  const body = await readJson(c);
+  if (!body) return badRequest(c, "Body must be a JSON object");
+  const result = await createGroup(c.env, {
+    name: body.name,
+    description: body.description,
+    parentIds: body.parent_ids,
+    permissions: body.permissions,
+  });
+  if (!result.ok) {
+    return c.json(
+      { error: "invalid_request", message: result.error },
+      result.status as 400,
+    );
+  }
+  return c.json({ created: true, group: result.group }, 201);
+});
+
+adminRoutes.patch("/groups/:groupId", async (c) => {
+  const body = await readJson(c);
+  if (!body) return badRequest(c, "Body must be a JSON object");
+  const groupId = c.req.param("groupId");
+  const existing = await getGroup(c.env, groupId);
+  if (!existing) return c.json({ error: "not_found" }, 404);
+  const result = await updateGroup(c.env, groupId, {
+    name: body.name === undefined ? existing.name : body.name,
+    description:
+      body.description === undefined ? existing.description : body.description,
+    parentIds: body.parent_ids === undefined ? existing.parentIds : body.parent_ids,
+    permissions:
+      body.permissions === undefined ? existing.permissions : body.permissions,
+  });
+  if (!result.ok) {
+    return c.json(
+      { error: "invalid_request", message: result.error },
+      result.status as 400,
+    );
+  }
+  return c.json({ updated: true, group: result.group });
+});
+
+adminRoutes.delete("/groups/:groupId", async (c) => {
+  const groupId = c.req.param("groupId");
+  const result = await deleteGroup(c.env, groupId);
+  if (!result.ok) {
+    return c.json(
+      { error: "invalid_request", message: result.error },
+      result.status as 400,
+    );
+  }
+  return c.json({ deleted: true, group_id: groupId });
 });
 
 adminRoutes.post("/users/merge", async (c) => {
@@ -242,9 +358,23 @@ adminRoutes.post("/users", async (c) => {
     return badRequest(c, "name must be 1-100 chars");
   }
 
+  let requestedGroupId: string | undefined;
+  if (body.group_id !== undefined) {
+    if (typeof body.group_id !== "string" || !body.group_id.trim()) {
+      return badRequest(c, "group_id must be a non-empty string");
+    }
+    requestedGroupId = body.group_id.trim();
+    await ensureBuiltinGroups(c.env);
+    if (!(await getGroup(c.env, requestedGroupId))) {
+      return badRequest(c, "group_id does not exist");
+    }
+  }
+
   const existing = await getUserByEmail(c.env, email);
   const now = Math.floor(Date.now() / 1000);
   const passwordHash = await hashPassword(password);
+  const groupId =
+    requestedGroupId ?? existing?.groupId ?? DEFAULT_GROUP_ID;
 
   const user: UserRecord = existing
     ? {
@@ -253,6 +383,7 @@ adminRoutes.post("/users", async (c) => {
         emailVerified: true,
         name: nameValue || existing.name,
         passwordHash,
+        groupId,
         updatedAt: now,
       }
     : {
@@ -261,6 +392,7 @@ adminRoutes.post("/users", async (c) => {
         emailVerified: true,
         name: nameValue || email.split("@")[0] || email,
         passwordHash,
+        groupId,
         createdAt: now,
         updatedAt: now,
       };
@@ -279,6 +411,7 @@ adminRoutes.post("/users", async (c) => {
       id: saved.id,
       email: saved.email ?? null,
       name: saved.name,
+      group_id: saved.groupId ?? DEFAULT_GROUP_ID,
       created_at: saved.createdAt,
       updated_at: saved.updatedAt,
     },

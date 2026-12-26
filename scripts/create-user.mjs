@@ -14,6 +14,7 @@ const options = {
   email: "",
   name: "",
   password: process.env.SSO_USER_PASSWORD || "",
+  group: "",
 };
 
 for (let i = 0; i < argv.length; i += 1) {
@@ -42,6 +43,9 @@ for (let i = 0; i < argv.length; i += 1) {
       break;
     case "--password":
       options.password = nextValue();
+      break;
+    case "--group":
+      options.group = nextValue();
       break;
     case "--help":
     case "-h":
@@ -83,6 +87,7 @@ const response = await fetch(`${options.origin}/admin/users`, {
     email: options.email,
     password: options.password,
     name: options.name || undefined,
+    group_id: options.group || undefined,
   }),
 });
 
@@ -106,6 +111,7 @@ if (data.created) {
 }
 console.log(`  name: ${data.user.name}`);
 console.log(`  id:   ${data.user.id}`);
+if (data.user.group_id) console.log(`  group: ${data.user.group_id}`);
 
 async function readHidden(prompt) {
   if (!process.stdin.isTTY) {
@@ -166,9 +172,10 @@ Options:
   --email <email>         User email (required)
   --name <name>           Display name
   --password <password>   Password (omit to be prompted; env SSO_USER_PASSWORD works too)
+  --group <group_id>      Permission group (default: default; super-admin for administrators)
 
 Example:
-  npm run create-user -- --email me@example.com --name "Ohto"`);
+  npm run create-user -- --email me@example.com --name "Ohto" --group super-admin`);
 }
 
 function fail(message) {

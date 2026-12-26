@@ -306,6 +306,7 @@ export async function issueTokens(
     authTime: number;
     sessionExpiresAt: number;
     nonce?: string;
+    permissions?: string[];
   },
 ): Promise<IssuedTokenSet> {
   const scopes = parseScopes(input.scope);
@@ -322,6 +323,7 @@ export async function issueTokens(
     scope: scopes.join(" "),
     email: includeEmail,
     name: includeName,
+    permissions: input.permissions ?? [],
     sessionExpiresAt: input.sessionExpiresAt,
   });
 

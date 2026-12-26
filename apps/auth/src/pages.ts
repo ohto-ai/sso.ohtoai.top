@@ -7,7 +7,7 @@ import {
 import { escapeHtml, formatTimestamp } from "./http";
 import { gravatarUrl } from "@ohtoai/sso-client";
 
-const STYLE = `
+export const STYLE = `
 :root {
   color-scheme: light dark;
   --bg: #f3f5fb;
@@ -147,6 +147,27 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in sr
 .merge-box summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600; }
 .merge-box[open] summary { margin-bottom: 12px; }
 .merge-help { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+.card.console { max-width: 900px; }
+.console-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 22px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.console-nav a { color: var(--muted); text-decoration: none; font-weight: 600; }
+.console-nav a.active, .console-nav a:hover { color: var(--accent); }
+.console-nav .spacer { flex: 1; }
+.console-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.console-head h1 { margin: 0; }
+.console-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 0 0 18px; }
+.console-table th, .console-table td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.console-table th { color: var(--muted); font-size: 12px; font-weight: 700; }
+.console-tag { display: inline-flex; align-items: center; padding: 2px 7px; margin: 2px 4px 2px 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.console-muted { color: var(--muted); font-size: 12.5px; }
+.console-form { display: grid; gap: 14px; }
+.console-form textarea { width: 100%; min-height: 140px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-soft); color: var(--text); font: inherit; font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.console-checks { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-soft); max-height: 300px; overflow: auto; }
+.console-checks label { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.console-checks input { width: 15px; height: 15px; margin-top: 2px; accent-color: var(--accent); flex: none; }
+.console-checks .group-label { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+.console-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.inline-select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-soft); color: var(--text); font: inherit; font-size: 12.5px; }
+.btn-small { height: 34px; width: auto; padding: 0 12px; font-size: 12.5px; margin-top: 0; }
 .alert {
   margin: 0 0 18px; padding: 11px 13px; border-radius: 10px;
   background: var(--danger-bg); border: 1px solid var(--danger-line);
@@ -224,7 +245,7 @@ interface LayoutOptions {
   issuer?: string;
 }
 
-function layout({
+export function layout({
   title,
   body,
   showFooter = true,
@@ -248,7 +269,7 @@ ${showFooter ? `<footer class="page-footer">ohtoai SSO · ${issuer ? `<a href="$
 </html>`;
 }
 
-function brand(): string {
+export function brand(): string {
   return `<div class="brand">
   <div class="mark" aria-hidden="true">
     <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">

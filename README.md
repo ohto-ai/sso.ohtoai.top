@@ -16,7 +16,8 @@
 - **令牌**：ES256 JWT 访问令牌（15 分钟）、刷新令牌（30 天，轮换）、撤销接口。
 - **内部校验**：资源服务器通过 Service Binding 调用 `/internal/validate`，生产环境禁止回退到公网；接口另有共享密钥保护。
 - **资源服务器 SDK**：`@ohtoai/sso-client` 封装登录、回调、服务端会话、自动刷新、令牌校验与退出。
-- **管理能力**：管理 API + 三个 CLI 脚本：创建用户、注册客户端、生成密钥。
+- **管理能力**：管理 API + CLI 脚本（创建用户、分配权限组、注册客户端、生成密钥）+ `/console` 网页管理台。
+- **权限管理**：权限组支持多父继承与通配符，账户属于一个组；站点注册 `站点:资源:动作` 权限 key（默认 `admin:access`），SSO 在访问令牌中下发该站点的完整权限声明，SDK 提供 `hasPermission` 与高危操作实时 `checkPermission`。
 - **安全默认值**：HttpOnly/SameSite Cookie、CSRF 双提交、严格 CSP、登录限流、密码 PBKDF2、客户端密钥只存哈希、授权码一次性、刷新令牌轮换。
 - **零运行时依赖蔓延**：授权服务器只依赖 Hono 与 jose；用户数据全部在 KV。
 
@@ -167,9 +168,15 @@ http://127.0.0.1:8789/auth/qq/callback
 | GET/POST | `/logout` | 确认退出 / 清除 SSO 会话 |
 | GET/POST | `/admin/clients` | 列出 / 注册或更新客户端（Bearer `ADMIN_TOKEN`） |
 | DELETE | `/admin/clients/:id` | 删除客户端 |
-| GET/POST | `/admin/users` | 列出 / 创建用户或重置密码 |
+| GET/POST | `/admin/users` | 列出 / 创建用户或重置密码（可带 `group_id`） |
 | DELETE | `/admin/users/:user_id` | 删除账户及其登录方式、会话与授权 |
+| POST | `/admin/users/:user_id/group` | 修改账户所属权限组（`{ group_id }`） |
 | POST | `/admin/users/merge` | 管理员将 `from` 账户合并进 `to` 账户（`{ from, to }`） |
+| GET/POST | `/admin/groups` | 列出 / 创建权限组 |
+| PATCH/DELETE | `/admin/groups/:group_id` | 更新 / 删除权限组 |
+| GET | `/console` | SSO 管理台（需要 `sso:admin` 权限的 SSO 会话） |
+| POST | `/internal/check-permission` | 内部实时权限检查（Bearer 令牌 + `X-Internal-Secret`） |
+| POST | `/internal/user-permission` | 内部按用户 ID 实时查询站点权限（`X-Internal-Secret`） |
 
 ### Scopes
 
@@ -233,6 +240,41 @@ identity:<provider>:<subject>  第三方身份 → accountId 索引
 
 旧版本以 `user:<email>` 存储的账户会在首次按邮箱查询或列出用户时自动迁移到 `user:<accountId>` + `email:` 索引，`id` / `sub` 保持不变。
 
+## 权限管理
+
+权限 key 全名为 `站点:资源:动作`（如 `blog:admin:access`）。每个客户端默认注册一个 `admin:access` 权限，完整名为 `<client_id>:admin:access`，可通过管理台或 `register-client --permission` 增加/修改。
+
+KV 键布局：
+
+```text
+group:<groupId>   权限组：{ name, parentIds[], permissions[], builtIn? }
+                   permissions 支持完整 key 与通配符 *、站点:*、站点:资源:*
+user:<accountId>  账户：groupId 字段（单组，默认 default）
+```
+
+- 权限组可继承多个父组（DAG，写入时环检测 + 深度上限）；账户有效权限 = 自身组 ∪ 所有祖先组。
+- 内置组：`default`（无权限，新账户默认）与 `super-admin`（`*`）；内置组不可修改/删除。
+- `/authorize` 与 `/token` 正常签发时，SSO 把该站点实际拥有的具体权限展开写入访问令牌的 `permissions` 声明；`/internal/validate` 直接返回，不增加 KV 读。
+- SDK：`hasPermission(user, "blog:admin:access")` 检查令牌里的权限（零额外 KV/网络）；`await sso.checkPermission(request, "blog:admin:access")` 实时查权限组（只有高危写操作建议使用，多几次 KV 读）。
+- 修改账户权限组或权限组继承/权限时，会撤销受影响账户的 refresh tokens；已签发的访问令牌最长 15 分钟内随过期/刷新更新。
+- `/console` 管理台：权限组（继承与权限勾选）、用户（搜索与分配权限组）、站点权限（编辑权限 key），需要账户拥有 `sso:admin` 权限（`super-admin` 组的 `*` 自动包含）。
+- 升级到带权限版本后，已有账户默认落入 `default` 组（没有任何站点权限）。先用管理员 Token 把管理员账户放进 `super-admin`：
+
+```bash
+npm run set-user-group -- --origin https://sso.ohtoai.top --admin-token "$ADMIN_TOKEN" \
+  --email you@example.com --group super-admin
+```
+
+然后访问 `https://sso.ohtoai.top/console`，为需要进入某个管理后台的账户创建权限组并分配。
+
+业务站点侧示例（示例博客 `/admin` 已这样实现）：
+
+```ts
+import { hasPermission } from "@ohtoai/sso-client";
+const required = `${c.env.OAUTH_CLIENT_ID}:admin:access`;
+if (!hasPermission(c.get("user"), required)) return c.text("Forbidden", 403);
+```
+
 ## 已知边界
 
 - **KV 是最终一致的**。授权码 5 分钟有效、签发后通常紧接着在同一边缘换取，个人使用足够。若要求跨全球严格的一次性原子消费，应把授权码/刷新令牌迁到 Durable Objects。
@@ -257,6 +299,7 @@ identity:<provider>:<subject>  第三方身份 → accountId 索引
 | `npm run dev:auth` | 本地启动认证中心（8789） |
 | `npm run dev:seed` | 创建本地用户与 blog 客户端 |
 | `npm run dev:reset` | 删除本地测试账户与测试客户端（保留 seed 管理员和 blog 客户端） |
+| `npm run set-user-group -- --email … --group …` | 把账户分配到指定权限组（管理员 API） |
 | `npm run dev:blog` | 本地启动博客（8790） |
 | `npm run test:e2e` | 50+ 项本地端到端检查 |
 | `npm run gen-keys` | 生成生产用 ES256 私钥与随机密钥 |

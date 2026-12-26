@@ -13,6 +13,8 @@ export interface AccessTokenInput {
   scope: string;
   email?: string;
   name?: string;
+  /** Concrete full permission keys granted for this client (`site:resource:action`). */
+  permissions?: string[];
   /** Absolute SSO browser-session expiry (epoch seconds). */
   sessionExpiresAt?: number;
 }
@@ -41,6 +43,7 @@ export interface AccessTokenClaims {
   scope: string;
   email?: string;
   name?: string;
+  permissions: string[];
   sessionExpiresAt?: number;
   jti: string;
   iat: number;
@@ -123,6 +126,7 @@ export async function signAccessToken(
     token_use: "access",
     client_id: input.clientId,
     scope: input.scope,
+    permissions: input.permissions ?? [],
   };
   if (input.email) payload.email = input.email;
   if (input.name) payload.name = input.name;
@@ -206,6 +210,11 @@ export async function verifyAccessToken(
     scope: payload.scope,
     email: typeof payload.email === "string" ? payload.email : undefined,
     name: typeof payload.name === "string" ? payload.name : undefined,
+    permissions: Array.isArray(payload.permissions)
+      ? payload.permissions.filter(
+          (item): item is string => typeof item === "string",
+        )
+      : [],
     sessionExpiresAt:
       typeof payload.sso_session_exp === "number"
         ? payload.sso_session_exp

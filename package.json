@@ -23,6 +23,7 @@
     "gen-keys": "node scripts/generate-keys.mjs",
     "register-client": "node scripts/register-client.mjs",
     "create-user": "node scripts/create-user.mjs",
+    "set-user-group": "node scripts/set-user-group.mjs",
     "test:e2e": "node scripts/e2e.mjs"
   },
   "devDependencies": {

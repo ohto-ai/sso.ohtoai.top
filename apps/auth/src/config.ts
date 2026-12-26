@@ -30,6 +30,27 @@ export function isProviderId(value: string): value is ProviderId {
   return value === "github" || value === "google" || value === "qq";
 }
 
+export interface PermissionDefinition {
+  /** `resource:action`, e.g. `admin:access`. Namespaced per client. */
+  key: string;
+  name: string;
+  description?: string;
+}
+
+export const DEFAULT_CLIENT_PERMISSIONS: PermissionDefinition[] = [
+  {
+    key: "admin:access",
+    name: "管理后台访问",
+    description: "访问该站点的管理后台及其管理 API",
+  },
+];
+
+export const DEFAULT_GROUP_ID = "default";
+export const SUPER_ADMIN_GROUP_ID = "super-admin";
+export const SSO_ADMIN_PERMISSION = "sso:admin";
+/** Multi-parent / inheritance traversal guard. */
+export const MAX_GROUP_DEPTH = 10;
+
 export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   openid: "确认你的身份",
   profile: "读取你的昵称和基本资料",

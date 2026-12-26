@@ -194,7 +194,8 @@ export SSO_ADMIN_TOKEN='第 3 步生成的 ADMIN_TOKEN'
 npm run create-user -- \
   --origin https://sso.ohtoai.top \
   --email you@example.com \
-  --name "Ohto"
+  --name "Ohto" \
+  --group super-admin
 ```
 
 脚本会以隐藏输入的方式要求密码（至少 10 位）。也可以显式传 `--password`，但不建议，因为会进入 shell history。
@@ -205,6 +206,18 @@ npm run create-user -- \
 - 重置密码会自动清除该用户的 SSO 会话与刷新令牌。
 - 用户 ID 是不可猜测的随机值，作为 OIDC `sub`；`sub` 不会随邮箱变化。
 - 管理端没有公开注册入口；后续用户都用这个脚本创建。
+- `--group super-admin` 让该账户拥有所有站点权限和 `/console` 管理台权限；不传则进入 `default` 组（无任何权限）。
+- **从旧版本升级**：已有账户会默认落入 `default` 组。先执行下面的命令把管理员账户放进 `super-admin`，否则升级后连管理后台都进不去：
+
+```bash
+npm run set-user-group -- \
+  --origin https://sso.ohtoai.top \
+  --admin-token "$SSO_ADMIN_TOKEN" \
+  --email you@example.com \
+  --group super-admin
+```
+
+之后用 SSO 登录即可访问 `https://sso.ohtoai.top/console` 管理权限组、用户分组和各站点的权限 key。权限组支持多父继承和通配符（`*`、`blog:*`、`blog:admin:*`）。每个客户端默认注册 `<client_id>:admin:access`，站点管理后台应检查该权限（见 [integrate.md](integrate.md)）。
 
 ## 6. 注册业务客户端
 
@@ -218,6 +231,8 @@ npm run register-client -- \
   --redirect-uri https://blog-demo.ohtoai.top/auth/callback \
   --scope "openid profile email offline_access"
 ```
+
+不传 `--permission` 时客户端自动注册默认权限 `admin:access`（完整名 `<client_id>:admin:access`）；需要更多权限 key 时可用 `--permission resource:action=显示名称` 重复指定，注册后也可在 `/console` 的“站点权限”页面编辑。
 
 输出示例：
 

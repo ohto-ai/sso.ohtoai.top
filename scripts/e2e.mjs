@@ -306,6 +306,7 @@ async function main() {
       email,
       password,
       name: "E2E Admin",
+      group_id: "super-admin",
     }),
   });
   const confidential = await admin("/admin/clients", {
@@ -1001,6 +1002,312 @@ async function main() {
     soloUnlink.status === 303 &&
       soloUnlink.headers.get("location") === "/account?notice=unlink_last",
     "server refuses to unlink the last login method",
+  );
+
+  console.log("\nPermissions: groups, inheritance and admin access");
+
+  let groups = (await admin("/admin/groups")).groups;
+  check(
+    groups.some((group) => group.id === "default") &&
+      groups.some((group) => group.id === "super-admin"),
+    "built-in default and super-admin groups exist",
+  );
+  check(
+    groups.find((group) => group.id === "super-admin")?.permissions?.includes("*"),
+    "super-admin group grants wildcard permission",
+  );
+
+  const permRunId = `${runId}p`;
+  const viewerEmail = `viewer-${permRunId}@local.test`;
+  const viewerJar = newJar();
+  const viewerPkce = makePkce();
+  const viewerAuth = await authorizeWithMock(
+    viewerJar,
+    {
+      clientId: "e2e-client",
+      redirectUri: "http://127.0.0.1:9999/callback",
+      scopes: ["openid", "profile", "email", "offline_access"],
+      state: "viewer-state",
+      pkce: viewerPkce,
+    },
+    { provider: "github", email: viewerEmail, name: "Viewer" },
+  );
+  const viewerTokens = await exchangeMockCode(viewerAuth.code, viewerPkce);
+  const viewerClaims = decodeJwt(viewerTokens.access_token);
+  const viewerSub = viewerClaims?.sub;
+  check(
+    Array.isArray(viewerClaims?.permissions) &&
+      viewerClaims.permissions.length === 0,
+    "new account has no permissions",
+  );
+  adminUsers = (await admin("/admin/users")).users;
+  const viewerUser = adminUsers.find((user) => user.email === viewerEmail);
+  check(
+    viewerUser?.id === viewerSub && viewerUser?.group_id === "default",
+    "new account belongs to default group",
+  );
+
+  // Viewer can log in to the blog but is blocked from its admin backend.
+  const viewerBlogLogin = await request(
+    viewerJar,
+    `${blogOrigin}/auth/login?return_to=%2Fadmin`,
+  );
+  check(viewerBlogLogin.status === 302, "blog login redirects for viewer");
+  let viewerBlogResponse = await request(
+    viewerJar,
+    viewerBlogLogin.headers.get("location"),
+  );
+  viewerBlogResponse = await consentIfNeeded(viewerJar, viewerBlogResponse);
+  check(viewerBlogResponse.status === 302, "viewer authorizes blog client");
+  const viewerBlogCallback = await request(
+    viewerJar,
+    new URL(viewerBlogResponse.headers.get("location"), blogOrigin),
+  );
+  check(viewerBlogCallback.status === 303, "viewer gets blog session");
+  const viewerAdmin = await request(viewerJar, `${blogOrigin}/admin`);
+  check(
+    viewerAdmin.status === 403 &&
+      (await viewerAdmin.text()).includes("无权访问管理后台"),
+    "viewer without permission is blocked from blog admin",
+  );
+
+  const viewerConsole = await request(viewerJar, `${authOrigin}/console/groups`);
+  check(viewerConsole.status === 403, "viewer cannot access SSO console");
+
+  const parentGroup = await admin("/admin/groups", {
+    method: "POST",
+    body: JSON.stringify({
+      name: `Blog Admin ${permRunId}`,
+      permissions: ["blog:admin:access", "e2e-client:admin:access"],
+    }),
+  });
+  const parentGroupId = parentGroup.group?.id;
+  check(
+    typeof parentGroupId === "string" && parentGroupId.startsWith("g_"),
+    "custom permission group created via admin API",
+  );
+  const childGroup = await admin("/admin/groups", {
+    method: "POST",
+    body: JSON.stringify({
+      name: `Blog Admin Child ${permRunId}`,
+      parent_ids: [parentGroupId],
+      permissions: [],
+    }),
+  });
+  const childGroupId = childGroup.group?.id;
+  check(
+    typeof childGroupId === "string" && childGroupId.startsWith("g_"),
+    "child permission group created with parent inheritance",
+  );
+
+  const badGroupResponse = await fetch(`${authOrigin}/admin/groups`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: `Bad ${permRunId}`,
+      permissions: ["blog:nope:access"],
+    }),
+  });
+  check(badGroupResponse.status === 400, "unregistered permission is rejected");
+
+  const cycleResponse = await fetch(
+    `${authOrigin}/admin/groups/${encodeURIComponent(parentGroupId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ parent_ids: [childGroupId] }),
+    },
+  );
+  check(cycleResponse.status === 400, "cyclic group inheritance is rejected");
+
+  await admin(`/admin/users/${encodeURIComponent(viewerSub)}/group`, {
+    method: "POST",
+    body: JSON.stringify({ group_id: childGroupId }),
+  });
+  adminUsers = (await admin("/admin/users")).users;
+  check(
+    adminUsers.find((user) => user.id === viewerSub)?.group_id === childGroupId,
+    "user assigned to child group",
+  );
+
+  const oldRefresh = await tokenRequest(
+    {
+      grant_type: "refresh_token",
+      refresh_token: viewerTokens.refresh_token,
+      client_id: "e2e-client",
+      client_secret: confidential.client_secret,
+    },
+    null,
+  );
+  check(
+    oldRefresh.response.status === 400,
+    "group change revokes existing refresh tokens",
+  );
+
+  const liveCheck = await fetch(`${authOrigin}/internal/check-permission`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${viewerTokens.access_token}`,
+      "X-Internal-Secret": internalSecret,
+      "X-Expected-Client-Id": "e2e-client",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ permission: "e2e-client:admin:access" }),
+  });
+  const liveCheckBody = await liveCheck.json();
+  check(
+    liveCheck.status === 200 &&
+      liveCheckBody.active === true &&
+      liveCheckBody.allowed === true,
+    "live permission check sees inherited permission immediately",
+  );
+
+  const userPermission = await fetch(
+    `${authOrigin}/internal/user-permission`,
+    {
+      method: "POST",
+      headers: {
+        "X-Internal-Secret": internalSecret,
+        "X-Expected-Client-Id": "e2e-client",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        user_id: viewerSub,
+        permission: "e2e-client:admin:access",
+      }),
+    },
+  );
+  const userPermissionBody = await userPermission.json();
+  check(
+    userPermission.status === 200 && userPermissionBody.allowed === true,
+    "internal user-permission resolves inherited permission",
+  );
+
+  const viewerBlogLogin2 = await request(
+    viewerJar,
+    `${blogOrigin}/auth/login?return_to=%2Fadmin`,
+  );
+  let viewerBlogResponse2 = await request(
+    viewerJar,
+    viewerBlogLogin2.headers.get("location"),
+  );
+  viewerBlogResponse2 = await consentIfNeeded(viewerJar, viewerBlogResponse2);
+  check(
+    viewerBlogResponse2.status === 302,
+    "viewer re-authorizes blog after permission grant",
+  );
+  const viewerBlogCallback2 = await request(
+    viewerJar,
+    new URL(viewerBlogResponse2.headers.get("location"), blogOrigin),
+  );
+  check(viewerBlogCallback2.status === 303, "viewer gets refreshed blog session");
+  const viewerAdmin2 = await request(viewerJar, `${blogOrigin}/admin`);
+  check(
+    viewerAdmin2.status === 200,
+    "inherited permission allows blog admin access",
+  );
+
+  // Console renders a login form when anonymous and preserves return_to.
+  const consoleLoginJar = newJar();
+  const consoleLoginPage = await request(
+    consoleLoginJar,
+    `${authOrigin}/console/groups`,
+  );
+  const consoleLoginHtml = await consoleLoginPage.text();
+  const consoleLoginCsrf = hidden(consoleLoginHtml, "csrf");
+  const consoleLoginReturnTo = hidden(consoleLoginHtml, "return_to");
+  check(
+    consoleLoginPage.status === 200 &&
+      consoleLoginHtml.includes('action="/login"') &&
+      consoleLoginHtml.includes("SSO 管理台"),
+    "console renders login page when anonymous",
+  );
+  check(
+    consoleLoginReturnTo === "/console/groups",
+    "console login preserves return_to",
+  );
+  const consoleLogin = await request(consoleLoginJar, `${authOrigin}/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({
+      csrf: consoleLoginCsrf,
+      return_to: consoleLoginReturnTo,
+      email,
+      password,
+    }),
+  });
+  check(
+    consoleLogin.status === 303 &&
+      consoleLogin.headers.get("location") === "/console/groups",
+    "password login returns to console",
+  );
+
+  const consoleJar = newJar();
+  const consolePkce = makePkce();
+  const consoleAuth = await authorize(consoleJar, {
+    clientId: "e2e-client",
+    redirectUri: "http://127.0.0.1:9999/callback",
+    scopes: ["openid", "email"],
+    state: "console-admin",
+    pkce: consolePkce,
+  });
+  check(Boolean(consoleAuth.code), "super-admin authenticated for console");
+
+  const consoleGroups = await request(consoleJar, `${authOrigin}/console/groups`);
+  const consoleGroupsHtml = await consoleGroups.text();
+  check(
+    consoleGroups.status === 200 &&
+      consoleGroupsHtml.includes("超级管理员") &&
+      consoleGroupsHtml.includes(`Blog Admin ${permRunId}`),
+    "console groups page renders for super-admin",
+  );
+
+  const consoleNew = await request(consoleJar, `${authOrigin}/console/groups/new`);
+  const consoleNewHtml = await consoleNew.text();
+  const consoleCsrf = hidden(consoleNewHtml, "csrf");
+  const consoleCreate = await request(consoleJar, `${authOrigin}/console/groups`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({
+      csrf: consoleCsrf,
+      name: `Console ${permRunId}`,
+      description: "via console",
+      permissions: "blog:*",
+    }),
+  });
+  check(
+    consoleCreate.status === 303 &&
+      consoleCreate.headers.get("location") === "/console/groups?notice=group-created",
+    "console creates permission group with wildcard permission",
+  );
+
+  const consoleUsers = await request(
+    consoleJar,
+    `${authOrigin}/console/users?q=${encodeURIComponent(viewerEmail)}`,
+  );
+  const consoleUsersHtml = await consoleUsers.text();
+  check(
+    consoleUsers.status === 200 &&
+      consoleUsersHtml.includes("Viewer") &&
+      consoleUsersHtml.includes(`Blog Admin Child ${permRunId}`),
+    "console users page shows user and assignable groups",
+  );
+
+  const consoleClients = await request(
+    consoleJar,
+    `${authOrigin}/console/clients`,
+  );
+  const consoleClientsHtml = await consoleClients.text();
+  check(
+    consoleClients.status === 200 &&
+      consoleClientsHtml.includes("e2e-client:admin:access"),
+    "console clients page lists registered permission keys",
   );
 
   console.log(`\n${passed} passed, ${failed} failed\n`);

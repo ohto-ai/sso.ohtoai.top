@@ -8,6 +8,7 @@ import {
 } from "../crypto";
 import type { AppEnv } from "../env";
 import { verifyAccessToken } from "../jwt";
+import { getUserClientPermissions } from "../permissions";
 import {
   authenticateClient,
   bearerError,
@@ -126,6 +127,11 @@ async function handleAuthorizationCode(
       record.sessionExpiresAt ??
       record.authTime + SESSION_TTL_SECONDS,
     nonce: record.nonce,
+    permissions: await getUserClientPermissions(
+      c.env,
+      record.sub,
+      client.client_id,
+    ),
   });
 
   return jsonResponse(tokens.body, 200, NO_STORE);
@@ -183,6 +189,11 @@ async function handleRefreshToken(
     sessionExpiresAt:
       record.sessionExpiresAt ??
       record.authTime + SESSION_TTL_SECONDS,
+    permissions: await getUserClientPermissions(
+      c.env,
+      record.sub,
+      client.client_id,
+    ),
   });
 
   return jsonResponse(tokens.body, 200, NO_STORE);
@@ -304,6 +315,7 @@ tokenRoutes.post("/internal/validate", async (c) => {
         name: claims.name,
         scope: claims.scope,
         client_id: claims.clientId,
+        permissions: claims.permissions,
         iat: claims.iat,
         exp: claims.exp,
         sso_session_exp: claims.sessionExpiresAt ?? null,
@@ -313,6 +325,146 @@ tokenRoutes.post("/internal/validate", async (c) => {
     );
   } catch {
     return jsonResponse({ active: false }, 401, NO_STORE);
+  }
+});
+
+tokenRoutes.post("/internal/user-permission", async (c) => {
+  const expectedSecret = c.env.INTERNAL_SECRET || "";
+  const providedSecret = c.req.header("X-Internal-Secret") || "";
+  if (!expectedSecret) {
+    return jsonResponse(
+      { allowed: false, error: "server_error" },
+      503,
+      NO_STORE,
+    );
+  }
+  if (!timingSafeEqual(providedSecret, expectedSecret)) {
+    return jsonResponse({ allowed: false, error: "forbidden" }, 403, NO_STORE);
+  }
+
+  const clientId = (c.req.header("X-Expected-Client-Id") || "").trim();
+  if (!clientId || clientId.length > 100) {
+    return jsonResponse(
+      { allowed: false, error: "invalid_request" },
+      400,
+      NO_STORE,
+    );
+  }
+
+  let userId = "";
+  let permission = "";
+  try {
+    const body = (await c.req.json()) as unknown;
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      const record = body as Record<string, unknown>;
+      if (typeof record.user_id === "string") userId = record.user_id.trim();
+      if (typeof record.permission === "string") {
+        permission = record.permission.trim();
+      }
+    }
+  } catch {
+    // Handled by validation below.
+  }
+  if (
+    !userId ||
+    userId.length > 200 ||
+    !permission ||
+    permission.length > 200
+  ) {
+    return jsonResponse(
+      { allowed: false, error: "invalid_request" },
+      400,
+      NO_STORE,
+    );
+  }
+
+  const permissions = await getUserClientPermissions(
+    c.env,
+    userId,
+    clientId,
+  );
+  return jsonResponse(
+    {
+      allowed: permissions.includes(permission),
+      client_id: clientId,
+      permissions,
+    },
+    200,
+    NO_STORE,
+  );
+});
+
+tokenRoutes.post("/internal/check-permission", async (c) => {
+  const expectedSecret = c.env.INTERNAL_SECRET || "";
+  const providedSecret = c.req.header("X-Internal-Secret") || "";
+  if (!expectedSecret) {
+    return jsonResponse(
+      { active: false, allowed: false, error: "server_error" },
+      503,
+      NO_STORE,
+    );
+  }
+  if (!timingSafeEqual(providedSecret, expectedSecret)) {
+    return jsonResponse(
+      { active: false, allowed: false, error: "forbidden" },
+      403,
+      NO_STORE,
+    );
+  }
+
+  const token = extractBearerToken(c.req.raw);
+  if (!token) {
+    return jsonResponse({ active: false, allowed: false }, 401, NO_STORE);
+  }
+  const expectedClientId = (
+    c.req.header("X-Expected-Client-Id") || ""
+  ).trim();
+  if (expectedClientId.length > 100) {
+    return jsonResponse({ active: false, allowed: false }, 401, NO_STORE);
+  }
+
+  let permission = "";
+  try {
+    const body = (await c.req.json()) as unknown;
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      const value = (body as Record<string, unknown>).permission;
+      if (typeof value === "string") permission = value.trim();
+    }
+  } catch {
+    // Handled by the validation below.
+  }
+  if (!permission || permission.length > 200) {
+    return jsonResponse(
+      { active: false, allowed: false, error: "invalid_request" },
+      400,
+      NO_STORE,
+    );
+  }
+
+  try {
+    const claims = await verifyPresentedAccessToken(
+      c.env,
+      token,
+      expectedClientId || undefined,
+    );
+    const permissions = await getUserClientPermissions(
+      c.env,
+      claims.sub,
+      claims.clientId,
+    );
+    return jsonResponse(
+      {
+        active: true,
+        allowed: permissions.includes(permission),
+        sub: claims.sub,
+        client_id: claims.clientId,
+        permissions,
+      },
+      200,
+      NO_STORE,
+    );
+  } catch {
+    return jsonResponse({ active: false, allowed: false }, 401, NO_STORE);
   }
 });
 

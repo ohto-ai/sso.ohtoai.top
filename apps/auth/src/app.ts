@@ -5,6 +5,7 @@ import { jsonResponse } from "./oauth";
 import { errorPage } from "./pages";
 import { adminRoutes } from "./routes/admin";
 import { authorizeRoutes } from "./routes/authorize";
+import { consoleRoutes } from "./routes/console";
 import { metaRoutes } from "./routes/meta";
 import { providerRoutes } from "./routes/providers";
 import { tokenRoutes } from "./routes/token";
@@ -53,6 +54,7 @@ app.route("/", authorizeRoutes);
 app.route("/", providerRoutes);
 app.route("/", tokenRoutes);
 app.route("/admin", adminRoutes);
+app.route("/console", consoleRoutes);
 
 app.notFound((c) => {
   const path = c.req.path;

@@ -25,6 +25,7 @@ const options = {
   public: false,
   trusted: false,
   rotateSecret: false,
+  permissions: [],
   json: false,
 };
 
@@ -72,6 +73,15 @@ for (let i = 0; i < argv.length; i += 1) {
     case "--rotate-secret":
       options.rotateSecret = true;
       break;
+    case "--permission": {
+      const value = nextValue();
+      const index = value.indexOf("=");
+      const key = (index === -1 ? value : value.slice(0, index)).trim();
+      const name = index === -1 ? key : value.slice(index + 1).trim() || key;
+      if (!key) fail("--permission requires resource:action");
+      options.permissions.push({ key, name });
+      break;
+    }
     case "--json":
       options.json = true;
       break;
@@ -105,6 +115,7 @@ if (options.scopes.length > 0) payload.scopes = [...new Set(options.scopes)];
 if (options.public) payload.public = true;
 if (options.trusted) payload.trusted = true;
 if (options.rotateSecret) payload.rotate_secret = true;
+if (options.permissions.length > 0) payload.permissions = options.permissions;
 
 const response = await fetch(`${options.origin}/admin/clients`, {
   method: "POST",
@@ -161,6 +172,7 @@ Options:
   --public                Public client, no client_secret
   --trusted               Skip the consent screen for this first-party client
   --rotate-secret         Generate a new client_secret
+  --permission <r:a[=name]>  Register a permission key (repeatable; default: admin:access)
   --json                  Print the raw JSON response
 
 Example:

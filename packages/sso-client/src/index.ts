@@ -149,6 +149,28 @@ export interface SsoUser {
   email?: string;
   name?: string;
   scope: string;
+  /** Effective full permission keys for this client (`site:resource:action`). */
+  permissions?: string[];
+}
+
+/**
+ * Check a permission from the token/session snapshot (no extra KV or network
+ * call). The auth server expands wildcards, so keys are usually concrete; the
+ * wildcard checks keep this safe if a pattern ever reaches the client.
+ */
+export function hasPermission(
+  user: Pick<SsoUser, "permissions"> | null | undefined,
+  permission: string,
+): boolean {
+  const value = permission.trim();
+  if (!user?.permissions?.length || !value) return false;
+  for (const granted of user.permissions) {
+    if (granted === "*" || granted === value) return true;
+    if (granted.endsWith(":*") && value.startsWith(granted.slice(0, -1))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export interface AuthenticateResult {
@@ -201,6 +223,7 @@ interface ValidateResponse {
   email?: string;
   name?: string;
   scope?: string;
+  permissions?: string[];
   exp?: number;
 }
 
@@ -627,12 +650,56 @@ export class SsoClient {
         email: body.email,
         name: body.name,
         scope: body.scope || "",
+        permissions: Array.isArray(body.permissions)
+          ? body.permissions.filter(
+              (item): item is string => typeof item === "string",
+            )
+          : [],
       },
       expiresAt:
         typeof body.exp === "number"
           ? body.exp
           : Math.floor(Date.now() / 1000) + 300,
     };
+  }
+
+  /**
+   * Live permission check for sensitive operations (e.g. destructive admin
+   * actions): resolves the user's current group on the auth server instead of
+   * trusting the access-token snapshot, so group / permission revocations take
+   * effect immediately. Performs a token validation plus one live lookup, so
+   * use it only on high-risk handlers, not on every request.
+   */
+  async checkPermission(request: Request, permission: string): Promise<boolean> {
+    const normalized = permission.trim();
+    if (!normalized) return false;
+    if (!this.env.INTERNAL_SECRET) {
+      throw new Error("INTERNAL_SECRET is not configured");
+    }
+    const auth = await this.authenticate(request);
+    if (!auth) return false;
+
+    const response = await this.authFetch("/internal/check-permission", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${auth.accessToken}`,
+        "X-Internal-Secret": this.env.INTERNAL_SECRET,
+        "X-Expected-Client-Id": this.clientId,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ permission: normalized }),
+    });
+    if (response.status === 401 || response.status === 403) return false;
+    if (!response.ok) {
+      throw new Error(
+        `SSO permission check returned HTTP ${response.status}`,
+      );
+    }
+    const body = (await response.json()) as {
+      active?: boolean;
+      allowed?: boolean;
+    };
+    return Boolean(body.active && body.allowed);
   }
 
   /**

@@ -22,7 +22,7 @@ import {
 } from "../crypto";
 import { ensureCsrfToken, verifyCsrfToken } from "../csrf";
 import type { AppEnv } from "../env";
-import { safeAuthorizeReturnTo } from "../http";
+import { safeReturnTo } from "../http";
 import { errorPage, mergeConfirmPage, mockLoginPage } from "../pages";
 import {
   buildProviderAuthorizeUrl,
@@ -75,7 +75,7 @@ providerRoutes.get("/auth/mock/start", async (c) => {
       code: "invalid_request",
     });
   }
-  const returnTo = safeAuthorizeReturnTo(c.req.query("return_to")) ?? "/account";
+  const returnTo = safeReturnTo(c.req.query("return_to")) ?? "/account";
   return renderMockForm(c, provider, "login", returnTo);
 });
 
@@ -152,7 +152,7 @@ providerRoutes.post("/auth/mock/login", async (c) => {
     return completeLinkFlow(c, session.record.userId, profile);
   }
 
-  const returnTo = safeAuthorizeReturnTo(form.return_to) ?? "/account";
+  const returnTo = safeReturnTo(form.return_to) ?? "/account";
   return completeLoginFlow(c, profile, returnTo);
 });
 
@@ -210,7 +210,7 @@ providerRoutes.get("/auth/:provider/start", async (c) => {
       { code: "provider_disabled" },
     );
   }
-  const returnTo = safeAuthorizeReturnTo(c.req.query("return_to")) ?? "/account";
+  const returnTo = safeReturnTo(c.req.query("return_to")) ?? "/account";
   return startProviderFlow(c, providerParam, "login", returnTo, undefined);
 });
 
@@ -293,7 +293,7 @@ providerRoutes.get("/auth/:provider/callback", async (c) => {
   if (record.mode === "link") {
     return completeLinkFlow(c, record.userId, profile, record.sessionHash);
   }
-  const returnTo = safeAuthorizeReturnTo(record.returnTo) ?? "/account";
+  const returnTo = safeReturnTo(record.returnTo) ?? "/account";
   return completeLoginFlow(c, profile, returnTo);
 });
 

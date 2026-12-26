@@ -16,7 +16,7 @@ import {
 } from "../crypto";
 import { ensureCsrfToken, verifyCsrfToken } from "../csrf";
 import type { AppEnv } from "../env";
-import { safeAuthorizeReturnTo } from "../http";
+import { safeAuthorizeReturnTo, safeReturnTo } from "../http";
 import {
   authorizationErrorRedirect,
   authorizationSuccessRedirect,
@@ -256,7 +256,7 @@ authorizeRoutes.post("/login", async (c) => {
     );
   }
 
-  const returnTo = safeAuthorizeReturnTo(form.return_to) || "/account";
+  const returnTo = safeReturnTo(form.return_to) || "/account";
   const emailInput = (form.email || "").trim();
   const password = form.password || "";
 
@@ -517,6 +517,9 @@ async function clientNameFromReturnTo(
   c: Context<AppEnv>,
   returnTo: string,
 ): Promise<string | undefined> {
+  if (returnTo === "/console" || returnTo.startsWith("/console/") || returnTo.startsWith("/console?")) {
+    return "SSO 管理台";
+  }
   try {
     const url = new URL(returnTo, "https://sso-return.invalid");
     const clientId = url.searchParams.get("client_id");

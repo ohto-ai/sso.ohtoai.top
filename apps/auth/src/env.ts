@@ -1,3 +1,5 @@
+import type { UserRecord } from "./store";
+
 export interface Env {
   /** KV used for users, clients, sessions, codes, refresh tokens and consents. */
   OAUTH_KV: KVNamespace;
@@ -25,5 +27,6 @@ export type AppEnv = {
   Bindings: Env;
   Variables: {
     requestId: string;
+    consoleUser?: UserRecord;
   };
 };

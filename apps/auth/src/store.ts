@@ -2,11 +2,15 @@ import {
   AUTH_CODE_TTL_SECONDS,
   AUTH_REQUEST_TTL_SECONDS,
   CONSENT_TTL_SECONDS,
+  DEFAULT_CLIENT_PERMISSIONS,
+  DEFAULT_GROUP_ID,
   LOGIN_ATTEMPT_WINDOW_SECONDS,
   MERGE_REQUEST_TTL_SECONDS,
   OAUTH_STATE_TTL_SECONDS,
   REFRESH_TOKEN_TTL_SECONDS,
   SESSION_TTL_SECONDS,
+  SUPER_ADMIN_GROUP_ID,
+  type PermissionDefinition,
   type ProviderId,
 } from "./config";
 import { randomToken, sha256Hex } from "./crypto";
@@ -18,9 +22,24 @@ export interface UserRecord {
   emailVerified?: boolean;
   name: string;
   passwordHash?: string;
+  /** Single permission group; defaults to the built-in `default` group. */
+  groupId?: string;
   createdAt: number;
   updatedAt: number;
   mergedFrom?: Array<{ id: string; email?: string; mergedAt: number }>;
+}
+
+export interface PermissionGroupRecord {
+  id: string;
+  name: string;
+  description?: string;
+  /** Groups this group inherits permissions from. */
+  parentIds: string[];
+  /** Full permission keys or wildcard patterns (`*`, `site:*`, `site:resource:*`). */
+  permissions: string[];
+  builtIn?: boolean;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface IdentityRecord {
@@ -44,6 +63,7 @@ export interface ClientRecord {
   public: boolean;
   trusted: boolean;
   secret_hash?: string;
+  permissions?: PermissionDefinition[];
   created_at: number;
   updated_at: number;
 }
@@ -209,6 +229,7 @@ function normalizeUser(user: UserRecord): UserRecord {
   const normalized: UserRecord = {
     ...user,
     name: user.name || email || "用户",
+    groupId: user.groupId || DEFAULT_GROUP_ID,
   };
   if (email) {
     normalized.email = email;
@@ -606,19 +627,28 @@ export function clientKey(clientId: string): string {
   return `client:${clientId}`;
 }
 
+export function normalizeClient(client: ClientRecord): ClientRecord {
+  const permissions =
+    client.permissions && client.permissions.length > 0
+      ? client.permissions
+      : DEFAULT_CLIENT_PERMISSIONS.map((item) => ({ ...item }));
+  return { ...client, permissions };
+}
+
 export async function getClient(
   env: Env,
   clientId: string,
 ): Promise<ClientRecord | null> {
   if (!clientId || clientId.length > 100) return null;
-  return getJson<ClientRecord>(env, clientKey(clientId));
+  const client = await getJson<ClientRecord>(env, clientKey(clientId));
+  return client ? normalizeClient(client) : null;
 }
 
 export async function putClient(
   env: Env,
   client: ClientRecord,
 ): Promise<void> {
-  await putJson(env, clientKey(client.client_id), client);
+  await putJson(env, clientKey(client.client_id), normalizeClient(client));
 }
 
 export async function deleteClient(
@@ -635,7 +665,102 @@ export async function listClients(env: Env): Promise<ClientRecord[]> {
   );
   return clients
     .filter((client): client is ClientRecord => Boolean(client))
+    .map(normalizeClient)
     .sort((a, b) => a.created_at - b.created_at);
+}
+
+// ---------------------------------------------------------------------------
+// Permission groups
+// ---------------------------------------------------------------------------
+
+function groupKey(groupId: string): string {
+  return `group:${groupId}`;
+}
+
+export async function getGroup(
+  env: Env,
+  groupId: string,
+): Promise<PermissionGroupRecord | null> {
+  if (!groupId || groupId.length > 100) return null;
+  return getJson<PermissionGroupRecord>(env, groupKey(groupId));
+}
+
+export async function putGroup(
+  env: Env,
+  group: PermissionGroupRecord,
+): Promise<void> {
+  await putJson(env, groupKey(group.id), group);
+}
+
+export async function deleteGroupRecord(
+  env: Env,
+  groupId: string,
+): Promise<void> {
+  await env.OAUTH_KV.delete(groupKey(groupId));
+}
+
+/**
+ * Make sure the built-in `default` and `super-admin` groups exist.
+ * Called from admin/console paths (never from hot request paths).
+ */
+export async function ensureBuiltinGroups(env: Env): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  const [defaultGroup, superAdmin] = await Promise.all([
+    getGroup(env, DEFAULT_GROUP_ID),
+    getGroup(env, SUPER_ADMIN_GROUP_ID),
+  ]);
+  const writes: Promise<void>[] = [];
+  if (!defaultGroup) {
+    writes.push(
+      putGroup(env, {
+        id: DEFAULT_GROUP_ID,
+        name: "默认用户",
+        description: "新账户的默认权限组，没有任何管理权限",
+        parentIds: [],
+        permissions: [],
+        builtIn: true,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+  }
+  if (!superAdmin) {
+    writes.push(
+      putGroup(env, {
+        id: SUPER_ADMIN_GROUP_ID,
+        name: "超级管理员",
+        description: "拥有所有站点权限和 SSO 管理台权限",
+        parentIds: [],
+        permissions: ["*"],
+        builtIn: true,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+  }
+  if (writes.length > 0) await Promise.all(writes);
+}
+
+export async function listGroups(env: Env): Promise<PermissionGroupRecord[]> {
+  await ensureBuiltinGroups(env);
+  const keys = await listKeys(env, "group:");
+  const groups = await Promise.all(
+    keys.map((key) => getJson<PermissionGroupRecord>(env, key)),
+  );
+  const normalized = groups
+    .filter((group): group is PermissionGroupRecord => Boolean(group))
+    .map((group) => ({
+      ...group,
+      parentIds: Array.isArray(group.parentIds) ? group.parentIds : [],
+      permissions: Array.isArray(group.permissions) ? group.permissions : [],
+    }));
+  // Built-in groups first, then by creation time.
+  return normalized.sort((a, b) => {
+    if (Boolean(a.builtIn) !== Boolean(b.builtIn)) {
+      return a.builtIn ? -1 : 1;
+    }
+    return a.createdAt - b.createdAt;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -782,11 +907,20 @@ export async function deleteRefreshTokensForUser(
   env: Env,
   userId: string,
 ): Promise<void> {
+  await deleteRefreshTokensForUsers(env, new Set([userId]));
+}
+
+/** Delete refresh tokens for several users with a single KV list call. */
+export async function deleteRefreshTokensForUsers(
+  env: Env,
+  userIds: Set<string>,
+): Promise<void> {
+  if (userIds.size === 0) return;
   const keys = await listKeys(env, "refresh:");
   await Promise.all(
     keys.map(async (key) => {
       const record = await getJson<RefreshTokenRecord>(env, key);
-      if (record?.sub === userId) {
+      if (record?.sub && userIds.has(record.sub)) {
         await env.OAUTH_KV.delete(key);
       }
     }),

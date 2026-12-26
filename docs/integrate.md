@@ -282,6 +282,26 @@ app.use("*", async (c, next) => {
 
 `--trusted` 跳过 Consent，适合完全自控的第一方应用。注册后也可以重新调用 `register-client` 并带 `--trusted` 切换。公共客户端（`--public`）通常也应配合 `--trusted`，否则首次仍需用户点击。
 
+## 7.1 站点权限检查（可选）
+
+每个客户端默认注册了 `admin:access` 权限，完整权限名为 `<client_id>:admin:access`。登录用户的访问令牌会携带该站点的 `permissions` 声明（SDK 已解析到 `user.permissions`），任意已登录用户仍可访问公开内容，但管理后台路由应检查权限：
+
+```ts
+import { hasPermission } from "@ohtoai/sso-client";
+
+app.get("/admin", (c) => {
+  const required = `${c.env.OAUTH_CLIENT_ID}:admin:access`;
+  if (!hasPermission(c.get("user"), required)) {
+    return c.text("Forbidden", 403);
+  }
+  // ...
+});
+```
+
+- `hasPermission(user, key)` 只读令牌里的权限快照，不产生额外的 KV / 网络请求；
+- 对删除、改设置等敏感写操作，可用 `await ssoFor(c).checkPermission(c.req.raw, required)` 实时查询用户当前权限组（多几次 KV 读，适合低频写操作）；
+- 登录用户所属权限组由管理员在 SSO 管理台 `https://sso.ohtoai.top/console` 分配；权限变更后，SDK 会自动通过刷新令牌获得新的权限声明（受影响用户的刷新令牌会被主动撤销）。
+
 ## 8. 会话、刷新与退出
 
 - 浏览器只保存一个随机 `HttpOnly` Cookie（默认 `sso_session` / 自定义的 `notes_session`）；令牌在业务 Worker 的 `SESSIONS` KV 中。
